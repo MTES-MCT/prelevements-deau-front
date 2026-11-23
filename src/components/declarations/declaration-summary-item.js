@@ -11,6 +11,7 @@ import {
   getSourceReadingDateLabel,
   isDeclarationTreatmentPending,
   isManualQuickDeclarationSource,
+  isQuickDeclarationWithdrawn,
   isMeterTelemetrySource,
   isTelemetrySource,
   sourceStateLabels
@@ -302,6 +303,7 @@ function getQuickDeclarationNature(source, periodLabel) {
 }
 
 function getManualQuickDeclarationPeriodLabel(source) {
+  if (isQuickDeclarationWithdrawn(source)) return 'Sans mesure active'
   const readingDateLabel = getSourceReadingDateLabel(source)
 
   if (readingDateLabel) {

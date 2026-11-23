@@ -211,6 +211,16 @@ export function isManualQuickDeclarationSource(source) {
     || source?.metadata?.manualQuickDeclaration === true
 }
 
+export function isOnlineDeclaration(declaration, source = declaration?.source) {
+  return declaration?.dataSourceType === 'MANUAL'
+    && source?.metadata?.manualQuickDeclaration === true
+    && !source.metadata.collectionCampaignId && !source.metadata.collectionResponseId
+}
+
+export function isQuickDeclarationWithdrawn(source) {
+  return Boolean(source?.metadata?.quickModifiedAt) && source.metadata.entriesCount === 0
+}
+
 function formatDateLabel(value) {
   if (!value) {
     return null
@@ -239,6 +249,7 @@ export function getSourceReadingDateLabel(source) {
 }
 
 export function getSourcePeriodLabel(source) {
+  if (isQuickDeclarationWithdrawn(source)) return 'Sans mesure active'
   if (isMeterPeriodSource(source)) return formatMeterCoveredPeriod(getMeterPeriod(source))
   const readingDateLabel = getSourceReadingDateLabel(source)
   if (readingDateLabel) {
