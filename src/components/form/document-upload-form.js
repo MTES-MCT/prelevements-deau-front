@@ -2,7 +2,9 @@
 
 'use client'
 
-import {useEffect, useMemo, useState} from 'react'
+import {
+  useEffect, useMemo, useRef, useState
+} from 'react'
 
 import {Alert} from '@codegouvfr/react-dsfr/Alert'
 import {Button} from '@codegouvfr/react-dsfr/Button'
@@ -10,6 +12,8 @@ import {format} from 'date-fns'
 import {useRouter} from 'next/navigation'
 
 import {displayPreleveur} from '../../utils/preleveurs.js'
+
+import {uploadWithAntivirusRetry} from './upload-with-antivirus-retry.js'
 
 import DocumentForm from '@/components/form/document-form.js'
 import DividerSection from '@/components/ui/DividerSection/index.js'
@@ -87,7 +91,9 @@ const DocumentUploadForm = ({preleveur, exploitations = []}) => {
 
   const [filesList, setFilesList] = useState(null)
   const [document, setDocument] = useState()
-  const [uploadMessage, setUploadMessage] = useState()
+  const [waitingForAntivirus, setWaitingForAntivirus] = useState(false)
+  const activeUpload = useRef(null)
+  useEffect(() => () => activeUpload.current?.abort(), [])
   const [selectedExploitations, setSelectedExploitations] = useState([])
   const [assignmentWarning, setAssignmentWarning] = useState(null)
 
@@ -123,10 +129,26 @@ const DocumentUploadForm = ({preleveur, exploitations = []}) => {
   const handleDocument = withSubmit(
     async () => {
       const cleanedDocument = emptyStringToNull(document)
-      const response = await createDocumentAction(preleveur._id, cleanedDocument, filesList[0])
+      const file = filesList[0]
+      const controller = new AbortController()
+      activeUpload.current = controller
+      let response
+      try {
+        response = await uploadWithAntivirusRetry(
+          () => createDocumentAction(preleveur._id, cleanedDocument, file).catch(() => ({success: false})),
+          {signal: controller.signal, onWaiting: () => setWaitingForAntivirus(true)}
+        )
+      } finally {
+        activeUpload.current = null
+        setWaitingForAntivirus(false)
+      }
 
       if (!response.success) {
-        throw response
+        if (response.code >= 400 && response.code < 500) {
+          return {...response, message: response.data?.message}
+        }
+
+        throw new Error('Le dépôt n’a pas pu être confirmé. Vérifiez la liste des documents avant de réessayer.')
       }
 
       const createdDoc = response.data
@@ -205,14 +227,10 @@ const DocumentUploadForm = ({preleveur, exploitations = []}) => {
           />
         )}
       </div>
-      {uploadMessage && (
-        <Alert
-          closable
-          className='my-5'
-          severity={uploadMessage.type}
-          description={uploadMessage.message}
-          onClose={() => setUploadMessage(null)}
-        />
+      {waitingForAntivirus && (
+        <p role='status'>
+          L’antivirus se prépare. Gardez cette page ouverte, le dépôt reprendra automatiquement.
+        </p>
       )}
       <DocumentForm
         document={document}
