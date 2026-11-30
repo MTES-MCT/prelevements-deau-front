@@ -14,6 +14,7 @@ import Link from 'next/link'
 
 import {PRELEVEUR_MAP_LAYER_VISIBILITY} from '@/components/dashboard/dashboard-map-layers.js'
 import DashboardVolumesChart from '@/components/dashboard/dashboard-volumes-chart.js'
+import DashboardOriginVolumes from '@/components/dashboard/dashboard-origin-volumes.js'
 import DeferredRender from '@/components/ui/deferred-render.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
 import {ZONE_ICONS} from '@/components/zones/zone-icons.js'
@@ -690,6 +691,9 @@ const DashboardPage = ({
   const periodOptions = registeredPrelevements?.periodOptions ?? EMPTY_ARRAY
   const volumesByUsage = dashboard?.volumesByUsage
   const volumeYearOptions = volumesByUsage?.yearOptions ?? EMPTY_ARRAY
+  const hasOrigins = Array.isArray(volumesByUsage?.originOptions)
+  const selectedOrigin = hasOrigins ? volumesByUsage.selectedOrigin : undefined
+  const volumeFlowType = hasOrigins ? volumesByUsage.flowType : undefined
   const totalPoints = dashboard?.metrics?.totalPoints ?? 0
   const {
     isCollector,
@@ -777,7 +781,7 @@ const DashboardPage = ({
         setSelectedPeriodType(data.registeredPrelevements.selectedPeriodType)
         setSelectedPeriod(data.registeredPrelevements.selectedPeriod)
         setSelectedVolumeYear(data.volumesByUsage.selectedYear)
-        setSelectedWaterBodyTypes(data.volumesByUsage.selectedWaterBodyTypes)
+        setSelectedWaterBodyTypes(data.volumesByUsage.selectedWaterBodyTypes ?? WATER_BODY_TYPE_VALUES)
       } catch (error) {
         if (!controller.signal.aborted && territoryReloadRequestIdRef.current === requestId) {
           setError(error.message || 'Impossible de charger les indicateurs du territoire.')
@@ -794,6 +798,8 @@ const DashboardPage = ({
   }, [initialDashboard, initialFilters])
 
   const reloadDashboard = useCallback(async ({
+    origin = selectedOrigin ?? 'auto',
+    flowType = volumeFlowType ?? 'PRELEVEMENT',
     period = selectedPeriod,
     periodType = selectedPeriodType,
     waterBodyTypes = selectedWaterBodyTypes,
@@ -814,6 +820,7 @@ const DashboardPage = ({
     try {
       let data = await loadDashboardTerritory({
         includePoints: false,
+        origin, flowType,
         period,
         periodType,
         waterBodyTypes,
@@ -826,7 +833,7 @@ const DashboardPage = ({
       // a partial response into figures that belonged to the previous scope.
       let partial = Boolean(sections)
       if (partial && (data?.scope !== dashboard?.scope || !areSameValues(data?.selectedZoneCodes ?? [], selectedZoneCodes))) {
-        data = await loadDashboardTerritory({includePoints: false, period, periodType, waterBodyTypes, year, zoneCodes: data?.selectedZoneCodes ?? zoneCodes}, {signal: controller.signal})
+        data = await loadDashboardTerritory({includePoints: false, origin, flowType, period, periodType, waterBodyTypes, year, zoneCodes: data?.selectedZoneCodes ?? zoneCodes}, {signal: controller.signal})
         partial = false
       }
 
@@ -838,7 +845,7 @@ const DashboardPage = ({
         const nextSelectedZoneCodes = data.selectedZoneCodes ?? zoneCodes
         const nextSelectedPeriodType = data.registeredPrelevements?.selectedPeriodType ?? periodType
         const nextSelectedPeriod = data.registeredPrelevements?.selectedPeriod ?? period
-        const nextSelectedYear = data.volumesByUsage?.selectedYear ?? year
+        const nextSelectedYear = data.volumesByUsage ? data.volumesByUsage.selectedYear : year
         const nextSelectedWaterBodyTypes = data.volumesByUsage?.selectedWaterBodyTypes ?? waterBodyTypes
 
         setDashboard(current => partial ? {...current, ...data} : data)
@@ -847,7 +854,10 @@ const DashboardPage = ({
         setSelectedPeriod(nextSelectedPeriod)
         setSelectedVolumeYear(nextSelectedYear)
         setSelectedWaterBodyTypes(nextSelectedWaterBodyTypes)
+        const nextVolumes = data.volumesByUsage ?? (partial ? volumesByUsage : null)
         replaceDashboardUrl({
+          origin: nextVolumes?.originOptions ? nextVolumes.selectedOrigin ?? 'auto' : undefined,
+          flowType: nextVolumes?.flowType,
           period: nextSelectedPeriod,
           periodType: nextSelectedPeriodType,
           waterBodyTypes: nextSelectedWaterBodyTypes,
@@ -868,6 +878,9 @@ const DashboardPage = ({
     }
   }, [
     dashboard?.scope,
+    selectedOrigin,
+    volumeFlowType,
+    volumesByUsage,
     selectedPeriod,
     selectedPeriodType,
     selectedVolumeYear,
@@ -895,6 +908,8 @@ const DashboardPage = ({
 
     if (!hashFilters) {
       replaceDashboardUrl({
+        origin: selectedOrigin,
+        flowType: volumeFlowType,
         period: selectedPeriod,
         periodType: selectedPeriodType,
         waterBodyTypes: selectedWaterBodyTypes,
@@ -923,7 +938,7 @@ const DashboardPage = ({
     }
 
     if (isSameDashboardFilterState(currentFilters, nextFilters)) {
-      replaceDashboardUrl(nextFilters)
+      replaceDashboardUrl({...nextFilters, origin: selectedOrigin, flowType: volumeFlowType})
       return
     }
 
@@ -935,6 +950,8 @@ const DashboardPage = ({
   }, [
     normalizeZoneCodes,
     reloadDashboard,
+    selectedOrigin,
+    volumeFlowType,
     selectedPeriod,
     selectedPeriodType,
     selectedVolumeYear,
@@ -949,8 +966,8 @@ const DashboardPage = ({
       return
     }
 
-    await reloadDashboard({zoneCodes: nextZoneCodes})
-  }, [normalizeZoneCodes, reloadDashboard, selectedZoneCodes])
+    await reloadDashboard({zoneCodes: nextZoneCodes, origin: 'auto', ...(hasOrigins && {year: ''})})
+  }, [hasOrigins, normalizeZoneCodes, reloadDashboard, selectedZoneCodes])
 
   const handlePeriodTypeChange = useCallback(async nextPeriodType => {
     if (nextPeriodType === selectedPeriodType) {
@@ -971,7 +988,7 @@ const DashboardPage = ({
   }, [reloadDashboard])
 
   const handleVolumeYearChange = useCallback(async nextYear => {
-    await reloadDashboard({year: nextYear, sections: ['volumesByUsage']})
+    await reloadDashboard({origin: 'auto', year: nextYear, sections: ['volumesByUsage']})
   }, [reloadDashboard])
 
   const handleWaterBodyTypesChange = useCallback(async nextWaterBodyTypes => {
@@ -1001,16 +1018,27 @@ const DashboardPage = ({
         onPeriodChange={handlePeriodChange}
         onPeriodTypeChange={handlePeriodTypeChange}
       />
-      <DashboardVolumeCharts
-        dischargedChart={dischargedChart}
-        isLoading={isTerritoryLoading}
-        selectedVolumeYear={selectedVolumeYear}
-        selectedWaterBodyTypes={selectedWaterBodyTypes}
-        volumeYearOptions={volumeYearOptions}
-        withdrawnChart={withdrawnChart}
-        onVolumeYearChange={handleVolumeYearChange}
-        onWaterBodyTypesChange={handleWaterBodyTypesChange}
-      />
+      {hasOrigins ? (
+        <DashboardOriginVolumes
+          key={JSON.stringify(selectedZoneCodes)}
+          data={volumesByUsage}
+          isLoading={isTerritoryLoading}
+          onFlowChange={flowType => reloadDashboard({flowType, origin: 'auto', sections: ['volumesByUsage']})}
+          onOriginChange={origin => reloadDashboard({origin, sections: ['volumesByUsage']})}
+          onYearChange={handleVolumeYearChange}
+        />
+      ) : (
+        <DashboardVolumeCharts
+          dischargedChart={dischargedChart}
+          isLoading={isTerritoryLoading}
+          selectedVolumeYear={selectedVolumeYear}
+          selectedWaterBodyTypes={selectedWaterBodyTypes}
+          volumeYearOptions={volumeYearOptions}
+          withdrawnChart={withdrawnChart}
+          onVolumeYearChange={handleVolumeYearChange}
+          onWaterBodyTypesChange={handleWaterBodyTypesChange}
+        />
+      )}
     </>
   ) : (
     <div className='mt-6 min-h-48 border border-gray-200 bg-white p-5 text-gray-600'>

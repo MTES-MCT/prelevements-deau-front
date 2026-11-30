@@ -35,3 +35,14 @@ test('aucun milieu et ancre ordinaire sont conservés sans ancien alias ambigu',
   t.is(result.searchParams.get('waterBodyTypes'), '__none__')
   t.false(result.searchParams.has('waterBodyType'))
 })
+
+test('le nouveau filtre conserve année, flux et origine et retire le type de milieu antérieur', t => {
+  const location = new URL('https://app.example.test/tableau-de-bord?waterBodyType=SOUTERRAIN#ressources')
+  const result = new URL(buildDashboardLocation(location, {...filters, origin: 'NON_RENSEIGNEE', flowType: 'REJET'}), location)
+  t.is(result.searchParams.get('origin'), 'NON_RENSEIGNEE')
+  t.is(result.searchParams.get('flowType'), 'REJET')
+  t.is(result.searchParams.get('year'), '2025')
+  t.false(result.searchParams.has('waterBodyTypes'))
+  t.false(result.searchParams.has('waterBodyType'))
+  t.is(result.hash, '#ressources')
+})

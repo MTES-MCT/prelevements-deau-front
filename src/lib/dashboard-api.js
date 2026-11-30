@@ -24,6 +24,9 @@ export function buildDashboardTerritorySearch(options = {}) {
     parameters.set('year', options.year)
   }
 
+  if (options.origin) parameters.set('origin', options.origin)
+  if (options.flowType) parameters.set('flowType', options.flowType)
+
   if (Array.isArray(options.waterBodyTypes)) {
     parameters.set(
       'waterBodyTypes',

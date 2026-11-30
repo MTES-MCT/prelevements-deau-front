@@ -79,7 +79,7 @@ test('le rendu initial ne calcule pas les agrégations et transmet les filtres p
     const dashboard = (await flow.page({period: '2025-08', year: '2025', waterBodyTypes: 'SOUTERRAIN', zones: 'sage-1'})).props.children[1]
     t.deepEqual(flow.territoryOptions[0].sections, role === 'DECLARANT' ? ['context'] : ['context', 'metrics'])
     t.deepEqual(dashboard.props.initialFilters, {
-      includePoints: false, period: '2025-08', periodType: undefined, year: '2025',
+      includePoints: false, period: '2025-08', periodType: undefined, year: '2025', origin: 'auto', flowType: 'PRELEVEMENT',
       waterBodyTypes: 'SOUTERRAIN', waterBodyType: undefined, zoneCodes: ['sage-1']
     })
   }

@@ -218,12 +218,14 @@ const WaterBodyTypesMultiselect = ({
 
 const DashboardVolumesChart = ({
   chart,
+  filterControls,
   isLoading,
   onWaterBodyTypesChange,
   onYearChange,
   selectedWaterBodyTypes,
   selectedYear,
   subtitle,
+  title = chart?.title,
   waterBodyTypeOptions,
   yearOptions
 }) => {
@@ -232,6 +234,7 @@ const DashboardVolumesChart = ({
   const months = chart?.months ?? EMPTY_ARRAY
   const usagesWithData = useMemo(() => usages.filter(item => hasUsageData(item)), [usages])
   const [visibleUsageIds, toggleUsage] = useVisibleUsages(usagesWithData)
+  const shownUsages = usages.filter(item => visibleUsageIds.has(getUsageId(item.usage)))
   const [tooltip, setTooltip] = useState(null)
 
   const visibleTotals = useMemo(() =>
@@ -242,7 +245,7 @@ const DashboardVolumesChart = ({
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map(ratio => yMax * ratio)
   const barSlotWidth = CHART_WIDTH / Math.max(months.length, 1)
   const barWidth = Math.min(48, barSlotWidth * 0.58)
-  const hasData = maxTotal > 0
+  const hasData = months.some(month => getVisibleMonthUsages(month, visibleUsageIds).length > 0)
 
   function yScale(value) {
     return (MARGIN.top + CHART_HEIGHT) - ((value / yMax) * CHART_HEIGHT)
@@ -257,7 +260,6 @@ const DashboardVolumesChart = ({
     }
 
     const usagesDetails = getVisibleMonthUsages(month, visibleUsageIds)
-      .filter(item => item.volume > 0)
     const total = usagesDetails.reduce((sum, item) => sum + item.volume, 0)
     const tooltipWidth = 360
     const tooltipHeight = 220
@@ -282,13 +284,13 @@ const DashboardVolumesChart = ({
     <section className='mt-6 border border-gray-200 bg-white p-5 md:p-6'>
       <div className='mb-3 flex flex-col gap-4 md:flex-row md:items-start md:justify-between'>
         <div>
-          <h3 className='fr-h3 fr-mb-1v'>{chart?.title}</h3>
+          <h3 className='fr-h3 fr-mb-1v'>{title}</h3>
           <p className='fr-text--xs fr-mb-0 max-w-[560px] text-gray-600'>
             {subtitle}
           </p>
         </div>
 
-        <div className='grid w-full gap-3 sm:grid-cols-[120px_minmax(220px,1fr)] md:w-[420px]'>
+        {filterControls ?? (<div className='grid w-full gap-3 sm:grid-cols-[120px_minmax(220px,1fr)] md:w-[420px]'>
           <div className='fr-select-group mb-0'>
             <label className='fr-label' htmlFor={`${chart?.key}-year`}>
               Année
@@ -315,7 +317,7 @@ const DashboardVolumesChart = ({
             value={selectedWaterBodyTypes}
             onChange={onWaterBodyTypesChange}
           />
-        </div>
+        </div>)}
       </div>
 
       {usages.length > 0 && (
@@ -357,7 +359,7 @@ const DashboardVolumesChart = ({
       <div ref={wrapperRef} className='relative overflow-x-auto'>
         {hasData ? (
           <svg
-            aria-label={chart?.title}
+            aria-label={title}
             className='min-w-[760px] overflow-visible'
             role='img'
             viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
@@ -442,7 +444,7 @@ const DashboardVolumesChart = ({
                     )
                   })}
 
-                  {total > 0 && (
+                  {(total > 0 || (filterControls && monthUsages.length > 0)) && (
                     <text
                       fill='var(--app-chart-strong-text, #4b5563)'
                       fontSize='12'
@@ -505,7 +507,7 @@ const DashboardVolumesChart = ({
                 <div className='mt-2 grid grid-cols-[1fr_auto_auto] gap-3 border-t border-gray-700 pt-2 font-semibold'>
                   <span>Total</span>
                   <span className='tabular-nums'>{formatExactVolume(tooltip.total)}</span>
-                  <span className='tabular-nums text-gray-300'>100 %</span>
+                  <span className='tabular-nums text-gray-300'>{tooltip.total > 0 ? '100 %' : '—'}</span>
                 </div>
               </div>
             ) : (
@@ -516,6 +518,28 @@ const DashboardVolumesChart = ({
           </div>
         )}
       </div>
+      {filterControls && months.length > 0 && (
+        <details className='mt-4'>
+          <summary className='cursor-pointer text-[#000091]'>Afficher les volumes mensuels par sous-usage</summary>
+          <div className='fr-table fr-table--bordered mt-2 overflow-x-auto'>
+            <table>
+              <caption className='sr-only'>{title}</caption>
+              <thead><tr><th scope='col'>Mois</th>{shownUsages.map(item => (
+                <th key={getUsageId(item.usage)} scope='col'>{getUsageLabel(item.usage)}</th>
+              ))}</tr></thead>
+              <tbody>{months.map(month => (
+                <tr key={month.monthKey}>
+                  <th scope='row'>{month.shortLabel}</th>
+                  {shownUsages.map(({usage}) => {
+                    const reading = month.usages?.find(item => getUsageId(item.usage) === getUsageId(usage))
+                    return <td key={getUsageId(usage)}>{reading ? formatExactVolume(reading.volume) : 'Sans donnée'}</td>
+                  })}
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </section>
   )
 }

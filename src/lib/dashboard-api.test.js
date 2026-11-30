@@ -49,3 +49,12 @@ test('la carte refuse un périmètre inconnu', t => {
     message: 'scope doit valoir territory ou activity.'
   })
 })
+
+test('le tableau de bord peut demander l’origine par défaut ou explicite sans changer la section historique', t => {
+  for (const origin of ['auto', 'COURS_EAU', 'NON_RENSEIGNEE']) {
+    const query = new URLSearchParams(buildDashboardTerritorySearch({origin, flowType: 'PRELEVEMENT', sections: ['volumesByUsage']}))
+    t.is(query.get('origin'), origin)
+    t.is(query.get('flowType'), 'PRELEVEMENT')
+    t.is(query.get('sections'), 'volumesByUsage')
+  }
+})
