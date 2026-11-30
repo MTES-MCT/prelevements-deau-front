@@ -7,7 +7,8 @@ import {
   useState
 } from 'react'
 
-import DashboardPointsMap from '@/components/dashboard/dashboard-points-map.js'
+import dynamic from 'next/dynamic'
+
 import {
   DEFAULT_DASHBOARD_MAP_CAPABILITIES,
   normalizeDashboardMapCapabilities
@@ -25,6 +26,15 @@ const MapLoadingState = () => (
     Chargement de la carte…
   </div>
 )
+
+// Start downloading MapLibre as the points request starts. Initialize its
+// viewport only after the authorized data for this scope is available.
+const DashboardPointsMap = dynamic(async () => {
+  const {default: PointsMap} = await import('@/components/dashboard/dashboard-points-map.js')
+  return function MapWithData({loading, ...props}) {
+    return loading ? <MapLoadingState /> : <PointsMap {...props} />
+  }
+}, {ssr: false, loading: MapLoadingState})
 
 // The individual map covers the user's points across all eligible catchments.
 function useActivityStations(scope) {
@@ -124,10 +134,6 @@ const DashboardPointsMapLoader = ({
     }
   }, [scope, scopeKey, selectedZoneId, zoneCodesKey])
 
-  if (isLoading && !hasLoadedOnceRef.current) {
-    return <MapLoadingState />
-  }
-
   return (
     <div className='relative'>
       {error && (
@@ -136,13 +142,14 @@ const DashboardPointsMapLoader = ({
         </div>
       )}
       {activityStations.unavailable && <p role='status'>Certaines stations de suivi n’ont pas pu être chargées.</p>}
-      {isLoading && (
+      {isLoading && hasLoadedOnceRef.current && (
         <span className='absolute left-2 top-2 z-20 bg-white px-2 py-1 text-xs font-medium text-[#000091] shadow-sm' role='status'>
           Actualisation de la carte…
         </span>
       )}
       <DashboardPointsMap
         {...mapProps}
+        loading={isLoading && !hasLoadedOnceRef.current}
         monitoringStations={scope === 'activity' ? activityStations.stations : monitoringStations}
         capabilities={loadedScopeKey === scopeKey ? capabilities : DEFAULT_DASHBOARD_MAP_CAPABILITIES}
         points={loadedScopeKey === scopeKey ? points : EMPTY_ARRAY}

@@ -1,9 +1,10 @@
+import {createHash} from 'node:crypto'
 import {Suspense} from 'react'
 
 import {forbidden} from 'next/navigation'
 
 import DashboardPage from '@/components/dashboard/dashboard-page.js'
-import DashboardDeclarationActions from '@/components/dashboard/dashboard-declaration-actions.js'
+import DashboardDeclarationActions, {preloadDashboardDeclarationActions} from '@/components/dashboard/dashboard-declaration-actions.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
 import {getDashboardTerritoryAction} from '@/server/actions/dashboard.js'
 import {getCurrentSessionInfo} from '@/server/actions/user.js'
@@ -64,6 +65,8 @@ const Page = async ({searchParams}) => {
     role
   }
   const isDeclarant = role === 'DECLARANT'
+  const isPreleveur = user.declarantRole !== 'COLLECTEUR'
+  if (isDeclarant) preloadDashboardDeclarationActions(isPreleveur)
   const initialFilters = {
     includePoints: false,
     origin: getSearchParamValue(resolvedSearchParams?.origin) || 'auto',
@@ -88,11 +91,11 @@ const Page = async ({searchParams}) => {
 
       <DashboardPage
         // A server refresh can change accessible zones or point counts without
-        // changing the URL. Reset client-owned filters/data for that snapshot.
-        key={JSON.stringify([user?.id, initialFilters, dashboardResult])}
+        // changing the URL. A digest resets the filters without streaming the entire scope twice.
+        key={createHash('sha256').update(JSON.stringify([user.id, initialFilters, dashboardResult])).digest('base64url')}
         declarationActions={isDeclarant ? (
           <Suspense fallback={<div className='min-h-32 p-5 text-gray-600' role='status'>Chargement de vos déclarations…</div>}>
-            <DashboardDeclarationActions isPreleveur={user?.declarantRole !== 'COLLECTEUR'} />
+            <DashboardDeclarationActions isPreleveur={isPreleveur} />
           </Suspense>
         ) : null}
         initialDashboard={dashboardResult.success ? dashboardResult.data : null}

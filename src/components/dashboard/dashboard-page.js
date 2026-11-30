@@ -16,6 +16,7 @@ import Link from 'next/link'
 import {PRELEVEUR_MAP_LAYER_VISIBILITY} from '@/components/dashboard/dashboard-map-layers.js'
 import DashboardVolumesChart from '@/components/dashboard/dashboard-volumes-chart.js'
 import DashboardOriginVolumes from '@/components/dashboard/dashboard-origin-volumes.js'
+import DashboardPointsMapLoader from '@/components/dashboard/dashboard-points-map-loader.js'
 import DeferredRender from '@/components/ui/deferred-render.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
 import {ZONE_ICONS} from '@/components/zones/zone-icons.js'
@@ -51,14 +52,9 @@ const DeferredDashboardContent = ({children, minHeight}) => (
   </DeferredRender>
 )
 
-const DynamicDashboardPointsMap = dynamic(
-  () => import('@/components/dashboard/dashboard-points-map-loader.js'),
-  {ssr: false}
-)
-
 const DashboardPointsMap = props => (
   <DeferredDashboardContent minHeight='clamp(360px, 56vw, 430px)'>
-    <DynamicDashboardPointsMap {...props} />
+    <DashboardPointsMapLoader {...props} />
   </DeferredDashboardContent>
 )
 
@@ -1151,11 +1147,13 @@ const DashboardPage = ({
               >
                 <div hidden={Boolean(pendingZoneId)}>
                   {statistics}
-                  <DashboardWaterResources
-                    selectedZoneCodes={selectedZoneCodes}
-                    selectedZoneId={selectedZoneId}
-                    showTitle={showWaterResourcesTitle}
-                  />
+                  <DeferredRender rootMargin='400px 0px'>
+                    <DashboardWaterResources
+                      selectedZoneCodes={selectedZoneCodes}
+                      selectedZoneId={selectedZoneId}
+                      showTitle={showWaterResourcesTitle}
+                    />
+                  </DeferredRender>
                 </div>
               </DashboardBlock>
             )}

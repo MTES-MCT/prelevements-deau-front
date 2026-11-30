@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto'
+import {readFileSync} from 'node:fs'
 
 import {test, expect} from '@playwright/test'
 import {encode} from 'next-auth/jwt'
@@ -67,6 +68,31 @@ async function openDashboard(page, context, role, {stations = false, holdCampaig
   return {trigger, requests, control}
 }
 
+test('les points sont demandés pendant le téléchargement du moteur de carte', async ({page, context}) => {
+  const build = new URL('../../.next/', import.meta.url)
+  const manifest = JSON.parse(readFileSync(new URL('react-loadable-manifest.json', build), 'utf8'))
+  const renderer = manifest['components/dashboard/dashboard-points-map-loader.js -> @/components/dashboard/dashboard-points-map.js']
+  const chunk = renderer.files.find(file => file.endsWith('.js') && readFileSync(new URL(file, build), 'utf8').includes(renderer.id + ':'))
+  expect(chunk).toBeTruthy()
+  const waiting = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  await page.route('**/_next/' + chunk, async route => {
+    waiting.resolve()
+    await release.promise
+    await route.fallback()
+  })
+  try {
+    const {requests} = await openDashboard(page, context, 'INSTRUCTOR')
+    await page.getByRole('heading', {name: 'Ressources et prélèvements de mon territoire'}).scrollIntoViewIfNeeded()
+    await waiting.promise
+    await expect.poll(async () => (await requests(true)).filter(item => item.pathname === '/api/dashboard/map').length).toBe(1)
+    await expect(page.locator('.dashboard-points-map-shell')).toHaveCount(0)
+  } finally {
+    release.resolve()
+  }
+  await expect(page.locator('.dashboard-points-map-shell')).toBeVisible()
+})
+
 test.describe('Tableau de bord administrateur', () => {
   test('ADMIN : les agrégations lentes ne bloquent pas la carte ni les filtres', async ({page, context}) => {
     const {trigger, control, requests} = await openDashboard(page, context, 'ADMIN', {
@@ -122,6 +148,7 @@ test('les invitations lentes ne bloquent ni les chiffres ni les filtres du décl
     await control({releaseCampaign: true})
   }
   await expect(page.getByRole('status').filter({hasText: 'Chargement de vos déclarations…'})).toBeHidden()
+  expect((await requests(true)).filter(item => item.pathname === '/api/campaigns/summary')).toHaveLength(1)
 })
 
 test.describe('Tableau de bord administrateur', () => {
@@ -380,6 +407,8 @@ for (const profile of ['INSTRUCTOR', 'PRELEVEUR', 'COLLECTEUR']) {
       expect(activityReads(data)).toHaveLength(3)
       expect(activityReads(data).every(item => !item.parameters.zoneId && !item.parameters.zones)).toBe(true)
       expect(mapReads(data)).toHaveLength(1)
+      // Territorial stations are read when the declarant reaches that section.
+      await page.getByRole('contentinfo').scrollIntoViewIfNeeded()
     }
     await expect.poll(async () => (await requests(true)).filter(item => item.pathname.includes('/water-resources/') && item.parameters.zoneId === ptge).length).toBe(2)
     expect(new URL(page.url()).hash).toContain('flowPeriod=month')

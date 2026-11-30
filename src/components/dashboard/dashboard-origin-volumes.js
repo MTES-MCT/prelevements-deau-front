@@ -3,6 +3,7 @@
 import {useMemo, useState} from 'react'
 import dynamic from 'next/dynamic'
 
+import {useNearViewport} from '@/components/ui/deferred-render.js'
 import DashboardVolumesChart from '@/components/dashboard/dashboard-volumes-chart.js'
 import {getOriginChartWindow, getYearDates} from '@/lib/dashboard-origin-volumes.js'
 
@@ -19,7 +20,7 @@ const volumeFormat = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 3})
 const monthFormat = new Intl.DateTimeFormat('fr-FR', {month: 'long', year: 'numeric'})
 const dayFormat = new Intl.DateTimeFormat('fr-FR', {day: 'numeric', month: 'short', year: 'numeric'})
 
-function OriginComparison({origins, byOrigin, year}) {
+function OriginComparison({origins, byOrigin, year, showChart}) {
   const dates = useMemo(() => getYearDates(year), [year])
   const [range, setRange] = useState([0, dates.length - 1])
   const [hidden, setHidden] = useState(() => new Set())
@@ -73,19 +74,21 @@ function OriginComparison({origins, byOrigin, year}) {
                   ? 'Volumes mensuels. Le détail journalier est indisponible pour au moins une origine cochée sur cette période. Les valeurs couvrent chaque mois entier.'
                   : 'Volumes mensuels. Resserrez la période à 31 jours ou moins pour consulter le détail journalier disponible.'}
               </p>
-              <ChartWithRangeSlider
-                showRangeSlider
-                allDates={dates}
-                frequency={view.daily ? '1 day' : '1 month'}
-                locale='fr-FR'
-                rangeIndices={range}
-                rangeLabel='Période affichée'
-                series={view.series.some(item => item.data.some(point => point.y != null)) ? view.series : []}
-                sliderMarks={[]}
-                sliderThumbLabels={THUMB_LABELS}
-                timeSeriesChartProps={VOLUME_CHART_PROPS}
-                onRangeChange={changeRange}
-              />
+              {showChart ? (
+                <ChartWithRangeSlider
+                  showRangeSlider
+                  allDates={dates}
+                  frequency={view.daily ? '1 day' : '1 month'}
+                  locale='fr-FR'
+                  rangeIndices={range}
+                  rangeLabel='Période affichée'
+                  series={view.series.some(item => item.data.some(point => point.y != null)) ? view.series : []}
+                  sliderMarks={[]}
+                  sliderThumbLabels={THUMB_LABELS}
+                  timeSeriesChartProps={VOLUME_CHART_PROPS}
+                  onRangeChange={changeRange}
+                />
+              ) : <div className='min-h-[430px]' role='status'>Chargement du graphique…</div>}
               {undated.length > 0 && (
                 <div className='fr-text--sm'>
                   <p className='fr-mb-1v'>Volumes de l’année sans détail mensuel, hors courbes</p>
@@ -118,6 +121,7 @@ function OriginComparison({origins, byOrigin, year}) {
 }
 
 export default function DashboardOriginVolumes({data, isLoading, onFlowChange, onOriginChange, onYearChange}) {
+  const {containerRef, shouldRender} = useNearViewport('400px 0px')
   const {originOptions, flowType, selectedOrigin, selectedYear, yearOptions} = data
   const withdrawn = flowType !== 'REJET'
   const chart = withdrawn ? data.charts?.withdrawn : data.charts?.discharged
@@ -158,7 +162,9 @@ export default function DashboardOriginVolumes({data, isLoading, onFlowChange, o
         subtitle='Volumes mensuels déclarés sur Partageons l’Eau pour l’origine sélectionnée, en m³.'
         title={withdrawn ? 'Volumes prélevés par sous-usage' : 'Volumes rejetés par sous-usage'}
       />
-      <OriginComparison key={`${flowType}-${selectedYear}`} byOrigin={data.byOrigin} origins={originOptions} year={selectedYear} />
+      <div ref={containerRef}>
+        <OriginComparison key={`${flowType}-${selectedYear}`} byOrigin={data.byOrigin} origins={originOptions} showChart={shouldRender} year={selectedYear} />
+      </div>
     </div>
   )
 }

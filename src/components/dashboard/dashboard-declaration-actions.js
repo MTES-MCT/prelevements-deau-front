@@ -3,14 +3,21 @@ import Link from 'next/link'
 import {CampaignInvitations} from '@/components/campaigns/campaign-common.js'
 import {getAllowedDeclarationTypesAction} from '@/server/actions/declarations.js'
 import {getCampaignSummaryAction} from '@/server/actions/campaigns.js'
+import {cachePerRequest} from '@/server/request-cache.js'
 
-// This server component streams independently of the territory figures. Keep
-// invitations and the creation card together so their wording stays coherent.
+const readDeclarationActions = cachePerRequest(isPreleveur => Promise.all([
+  getAllowedDeclarationTypesAction({includePreleveurs: false}),
+  isPreleveur ? getCampaignSummaryAction() : null
+]))
+
+export function preloadDashboardDeclarationActions(isPreleveur) {
+  // A navigation error can settle before the territory read. The component
+  // awaits the same request-scoped promise and propagates that error to Next.
+  readDeclarationActions(isPreleveur).catch(() => {})
+}
+
 export default async function DashboardDeclarationActions({isPreleveur}) {
-  const [typesResult, summaryResult] = await Promise.all([
-    getAllowedDeclarationTypesAction({includePreleveurs: false}),
-    isPreleveur ? getCampaignSummaryAction() : null
-  ])
+  const [typesResult, summaryResult] = await readDeclarationActions(isPreleveur)
   const declarationTypes = typesResult?.success ? typesResult.data : null
   const summary = summaryResult?.success ? summaryResult.data?.data : null
   const canCreate = declarationTypes?.meta?.canCreateDeclaration ?? Boolean(declarationTypes?.data?.length)
