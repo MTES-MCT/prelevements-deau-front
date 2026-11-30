@@ -15,7 +15,7 @@ import DeferredRender from '@/components/ui/deferred-render.js'
 import {
   POINT_KINDS,
   pointKindOptions,
-  pointOriginOptions,
+  getPointOriginOptions,
   pointWithdrawalTypeOptions
 } from '@/lib/point-characteristics.js'
 import {POINT_FLOW_TYPES} from '@/lib/point-flow-types.js'
@@ -87,6 +87,7 @@ const PointForm = ({
   editableFields = null,
   canEditLocation = true
 }) => {
+  const [initialOrigin] = useState(point.nature)
   const [isExpanded, setIsExpanded] = useState(false)
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const collector = Array.isArray(editableFields)
@@ -175,7 +176,7 @@ const PointForm = ({
             }))
           }
         }}
-        options={pointOriginOptions}
+        options={getPointOriginOptions(initialOrigin)}
       />
 
       <Select

@@ -95,6 +95,18 @@ const pointFixture = () => ({
   geometryPrecision: 'Coordonnées précises', comment: 'Accès par le chemin', internalComment: 'Vérifier la localisation'
 })
 
+test('le formulaire propose les quinze origines et préserve la catégorie historique du point en édition', t => {
+  const choices = characteristics.getPointOriginOptions(null)
+  t.is(choices.length, 15)
+  t.true(choices.some(option => option.value === 'NAPPE_PROFONDE'))
+  t.true(choices.some(option => option.value === 'DRAIN'))
+  t.false(choices.some(option => option.value === 'NAPPE' || option.value === 'NAPPE_ACCOMPAGNEMENT'))
+  for (const code of ['NAPPE', 'NAPPE_ACCOMPAGNEMENT']) {
+    const options = characteristics.getPointOriginOptions(code)
+    t.deepEqual(options, [...choices, {value: code, label: characteristics.pointOriginLabels[code]}])
+  }
+})
+
 test('le collecteur n’a ni identifiants techniques, ni commentaire interne, ni requalification historique', t => {
   const {html, controls} = renderPointForm({...pointFixture(), nature: 'PLAN_EAU'}, () => {}, {
     editableFields: ['usageName', 'coordinates'], canEditLocation: true
