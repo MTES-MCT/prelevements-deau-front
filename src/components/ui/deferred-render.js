@@ -2,13 +2,8 @@
 
 import {useEffect, useRef, useState} from 'react'
 
-const DeferredRender = ({
-  children,
-  className = '',
-  placeholder = null,
-  rootMargin = '300px 0px',
-  minHeight
-}) => {
+// Keep visibility in the caller when its content resets on a filter change.
+export function useNearViewport(rootMargin = '300px 0px') {
   const containerRef = useRef(null)
   const [shouldRender, setShouldRender] = useState(false)
 
@@ -34,6 +29,17 @@ const DeferredRender = ({
     return () => observer.disconnect()
   }, [rootMargin])
 
+  return {containerRef, shouldRender}
+}
+
+const DeferredRender = ({
+  children,
+  className = '',
+  placeholder = null,
+  rootMargin = '300px 0px',
+  minHeight
+}) => {
+  const {containerRef, shouldRender} = useNearViewport(rootMargin)
   return (
     <div
       ref={containerRef}

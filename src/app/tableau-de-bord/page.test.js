@@ -14,7 +14,7 @@ function compile(file, stubs) {
   const {code} = transformSync(readFileSync(filename, 'utf8'), {filename: filename.pathname, jsc: {parser: {syntax: 'ecmascript', jsx: true}, transform: {react: {runtime: 'automatic'}}, target: 'es2022'}, module: {type: 'commonjs'}})
   const compiled = {exports: {}}
   runInNewContext('(function(require, module, exports) {' + code + '\n})', {})(name => stubs[name] ?? require(name), compiled, compiled.exports)
-  return compiled.exports.default
+  return compiled.exports
 }
 
 function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions = [], canCreate = true, sessionError = false, user = {id: 'user'}} = {}) {
@@ -23,6 +23,13 @@ function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions =
   const territoryOptions = []
   let dashboardData = {scope: role}
   const actions = compile('../../components/dashboard/dashboard-declaration-actions.js', {
+    '@/server/request-cache.js': {cachePerRequest: fn => {
+      const results = new Map()
+      return key => {
+        if (!results.has(key)) results.set(key, fn(key))
+        return results.get(key)
+      }
+    }},
     'next/link': {__esModule: true, default: ({children, href}) => React.createElement('a', {href}, children)},
     '@/components/campaigns/campaign-common.js': {CampaignInvitations: ({summary}) => summary?.items?.length ? React.createElement('p', null, 'Campagne reçue') : null},
     '@/server/actions/campaigns.js': {getCampaignSummaryAction: () => { calls.push('campaigns'); return summary.promise }},
@@ -34,7 +41,7 @@ function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions =
   const page = compile('page.js', {
     'next/navigation': {forbidden: () => { throw new Error('forbidden') }},
     '@/components/dashboard/dashboard-page.js': {__esModule: true, default: () => null},
-    '@/components/dashboard/dashboard-declaration-actions.js': {__esModule: true, default: actions},
+    '@/components/dashboard/dashboard-declaration-actions.js': actions,
     '@/dsfr-bootstrap/index.js': {StartDsfrOnHydration: () => null},
     '@/server/actions/user.js': {getCurrentSessionInfo: async () => sessionError ? {success: false, error: 'Indisponible', code: 503} : {success: true, data: {role, declarantRole, permissions, user}}},
     '@/server/actions/dashboard.js': {getDashboardTerritoryAction: async options => {
@@ -44,9 +51,9 @@ function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions =
     }}
   })
   return {
-    page: (searchParams = {}) => page({searchParams: Promise.resolve(searchParams)}),
+    page: (searchParams = {}) => page.default({searchParams: Promise.resolve(searchParams)}),
     setDashboard: data => { dashboardData = data },
-    actions, summary, calls, territoryOptions
+    actions: actions.default, summary, calls, territoryOptions
   }
 }
 
@@ -61,6 +68,7 @@ test('un rafraîchissement du même utilisateur et de la même URL réinitialise
   const first = (await flow.page()).props.children[1]
   const same = (await flow.page()).props.children[1]
   t.is(first.key, same.key)
+  t.is(first.key.length, 43, 'La clé de rafraîchissement ne duplique pas le périmètre dans le HTML')
   for (const snapshot of [
     {...firstSnapshot, metrics: {totalPoints: 11}},
     {...firstSnapshot, selectedZoneCodes: [], zones: []},
@@ -90,12 +98,12 @@ test('les chiffres du tableau de bord n’attendent pas les invitations, qui res
   const result = await flow.page()
   const dashboard = result.props.children[1]
   t.is(dashboard.props.initialDashboard.scope, 'DECLARANT')
-  t.deepEqual(flow.calls, ['territory'])
+  t.deepEqual(flow.calls, ['types', 'campaigns', 'territory'])
   const boundary = dashboard.props.declarationActions
   t.is(boundary.type, React.Suspense)
   const content = boundary.props.children
   const pending = content.type(content.props)
-  t.deepEqual(flow.calls, ['territory', 'types', 'campaigns'])
+  t.deepEqual(flow.calls, ['types', 'campaigns', 'territory'])
   flow.summary.resolve({success: true, data: {data: {items: [{id: 'campaign'}]}}})
   const html = renderToStaticMarkup(await pending)
   t.true(html.includes('Campagne reçue'))
@@ -118,7 +126,7 @@ test('le collecteur ne déclenche pas de lecture des invitations préleveur', as
   const dashboard = (await flow.page()).props.children[1]
   const content = dashboard.props.declarationActions.props.children
   const html = renderToStaticMarkup(await content.type(content.props))
-  t.deepEqual(flow.calls, ['territory', 'types'])
+  t.deepEqual(flow.calls, ['types', 'territory'])
   t.true(html.includes('Déclarer mes prélèvements'))
   t.false(html.includes('Autres déclarations'))
 })
