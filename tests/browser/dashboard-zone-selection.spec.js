@@ -433,6 +433,7 @@ test('le choix simple permet de rechercher au clavier et applique uniquement un 
   const listbox = page.getByRole('listbox')
   const search = trigger.locator('..').getByRole('textbox', {name: /Rechercher/})
 
+  await expect(trigger).toBeEnabled()
   await trigger.press('Enter')
   await expect(listbox).toBeVisible()
   await expect(listbox).not.toHaveAttribute('aria-multiselectable', 'true')
@@ -533,6 +534,44 @@ test('le mandat par défaut est visible avant hydratation et un agent mono-zone 
   await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(4)
   await page.getByRole('option', {name: /PTGE/}).click()
   await expect(page.getByRole('img', {name: 'Volumes prélevés par usage', exact: true})).toContainText('80 m³')
+})
+
+test('les indicateurs du mandat autorisé démarrent avant le JavaScript et ne sont lus qu’une fois', async ({page, context}) => {
+  const release = Promise.withResolvers()
+  await page.route(/\/_next\/static\/.*\.js(?:\?.*)?$/, async route => {
+    await release.promise
+    await route.fallback()
+  })
+  let dashboard
+  try {
+    dashboard = await openDashboard(page, context, 'INSTRUCTOR')
+    expect(await dashboard.requests()).toMatchObject([{zoneId: dep33, sections: 'registeredPrelevements,volumesByUsage'}])
+    await expect(dashboard.trigger).toBeDisabled()
+  } finally {
+    release.resolve()
+  }
+  await expect(page.getByRole('img', {name: 'Volumes prélevés par usage', exact: true})).toContainText('20 m³')
+  expect(await dashboard.requests()).toHaveLength(1)
+})
+
+test('revenir au tableau de bord après la révocation du mandat affiche ses droits actuels', async ({page, context}) => {
+  const {trigger, control, requests} = await openDashboard(page, context, 'INSTRUCTOR')
+  const chart = page.getByRole('img', {name: 'Volumes prélevés par usage', exact: true})
+  await expect(chart).toContainText('20 m³')
+  await page.locator('main a[href="/points-prelevement"]').first().click()
+  await expect(page).toHaveURL(/\/points-prelevement/)
+  await control({revokeZone: dep33, holdNext: true})
+  await page.goBack()
+  try {
+    await expect(page.getByRole('status').filter({hasText: 'Chargement de votre tableau de bord…'})).toBeVisible()
+    await expect.poll(async () => (await requests()).length).toBe(2)
+    await expect(trigger).toHaveCount(0)
+    await expect(chart).toHaveCount(0)
+  } finally {
+    await control({releaseStatus: 200})
+  }
+  await expect(trigger.getByText('Lot-et-Garonne', {exact: true})).toBeVisible()
+  await expect(chart).toContainText('40 m³')
 })
 
 test('un mandat retiré entre deux lectures recharge les indicateurs et le sélecteur sur la zone autorisée', async ({page, context}) => {

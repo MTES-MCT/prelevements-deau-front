@@ -31,7 +31,7 @@ import {
   getUsageLabel,
   isDashboardVisibleUsage
 } from '@/lib/water-uses.js'
-import {loadDashboardTerritory} from '@/lib/dashboard-client.js'
+import {dashboardReadError, loadDashboardTerritory} from '@/lib/dashboard-client.js'
 import {buildDashboardLocation, readLegacyDashboardHash, removeDashboardZoneFromLocation} from '@/lib/dashboard-url.js'
 
 const DeferredDashboardContent = ({children, minHeight}) => (
@@ -97,6 +97,9 @@ const WITHDRAWN_VOLUME_CHART_SUBTITLE = `Eau prélevée dans le milieu naturel (
 const DISCHARGED_VOLUME_CHART_SUBTITLE = `Eau restituée, après utilisation, au milieu où elle a été prélevée. ${VOLUME_CHART_SCOPE_NOTICE}`
 const EMPTY_ARRAY = []
 const EMPTY_FILTERS = {}
+// The App Router can restore a previous server payload when navigating back.
+// Track only whether its initial read was used, never the data or the scope.
+const consumedStatistics = new WeakSet()
 const DASHBOARD_HASH_PREFIX = 'dashboard?'
 
 function formatZoneLabel(zone) {
@@ -659,13 +662,16 @@ const DashboardPage = ({
   declarationActions = null,
   initialDashboard,
   initialError,
+  initialStatistics,
   initialFilters = EMPTY_FILTERS,
   user
 }) => {
   const hasAppliedInitialHashRef = useRef(false)
   const territoryReloadRequestIdRef = useRef(0)
   const territoryControllerRef = useRef(null)
-  const [dashboard, setDashboard] = useState(initialDashboard)
+  const [restoredRead] = useState(() => consumedStatistics.has(initialStatistics) ? initialStatistics : null)
+  const restored = Boolean(initialStatistics && initialStatistics === restoredRead)
+  const [dashboard, setDashboard] = useState(restored ? null : initialDashboard)
   const multiZone = user?.role === 'ADMIN'
   const selectedZoneCodes = dashboard?.selectedZoneCodes ?? EMPTY_ARRAY
   const selectedZoneId = dashboard?.selectedZoneId ?? null
@@ -685,8 +691,7 @@ const DashboardPage = ({
   )
   const [error, setError] = useState(initialError)
   const [isTerritoryLoading, setIsTerritoryLoading] = useState(false)
-  const [isInitialStatisticsLoading, setIsInitialStatisticsLoading] = useState(Boolean(initialDashboard)
-    && (!initialDashboard.registeredPrelevements || !initialDashboard.volumesByUsage))
+  const [isInitialStatisticsLoading, setIsInitialStatisticsLoading] = useState(Boolean(initialStatistics))
   const [monitoringState, setMonitoringState] = useState({zoneCodesKey: null, stations: EMPTY_ARRAY})
   const monitoringStations = monitoringState.zoneCodesKey === (selectedZoneId ?? selectedZoneCodes.join(',')) ? monitoringState.stations : EMPTY_ARRAY
 
@@ -758,11 +763,10 @@ const DashboardPage = ({
       .filter(code => selectedSet.has(code))
   }, [zones])
 
-  // A lightweight server-rendered context lets the map and actions load first.
-  // This read is fresh, cancellable and never cached across identities/scopes.
+  // A user may switch territories while the server is still delivering the
+  // initial read. Only the currently selected request may update this snapshot.
   useEffect(() => {
-    if (!initialDashboard || (!multiZone && !initialDashboard.selectedZoneId)
-      || (initialDashboard.registeredPrelevements && initialDashboard.volumesByUsage)) return
+    if (!initialStatistics) return
     const controller = new AbortController()
     territoryControllerRef.current = controller
     const requestId = ++territoryReloadRequestIdRef.current
@@ -770,21 +774,30 @@ const DashboardPage = ({
 
     async function loadInitialStatistics() {
       try {
-        let data = await readTerritory({
-          ...initialFilters,
-          ...selectionFilters(initialDashboard, multiZone),
-          includePoints: false,
-          sections: ['registeredPrelevements', 'volumesByUsage']
-        }, {signal: controller.signal})
-        const sameScope = sameDashboardScope(data, initialDashboard, multiZone)
-        if (!sameScope) {
-          data = await loadDashboardTerritory({
-            ...initialFilters, includePoints: false, ...selectionFilters(data, multiZone)
-          }, {signal: controller.signal})
+        let data
+        if (restored) {
+          // The default zone and the user's grants may have changed while away.
+          data = await loadDashboardTerritory(initialFilters, {signal: controller.signal})
+        } else {
+          consumedStatistics.add(initialStatistics)
+          const result = await initialStatistics
+          if (controller.signal.aborted || territoryReloadRequestIdRef.current !== requestId) return
+          if (result.success) {
+            data = result.data
+          } else if (result.code === 403 && !multiZone && initialDashboard.selectedZoneId) {
+            data = await loadDashboardTerritory(initialFilters, {signal: controller.signal})
+          } else {
+            throw dashboardReadError(result.code, result.error)
+          }
+          if (!data.metrics && !sameDashboardScope(data, initialDashboard, multiZone)) {
+            data = await loadDashboardTerritory({
+              ...initialFilters, ...selectionFilters(data, multiZone)
+            }, {signal: controller.signal})
+          }
         }
         if (controller.signal.aborted || territoryReloadRequestIdRef.current !== requestId) return
         if (!data?.registeredPrelevements || !data?.volumesByUsage) throw new Error('Impossible de charger les indicateurs du territoire.')
-        setDashboard(sameScope ? {...initialDashboard, ...data} : data)
+        setDashboard(restored || !sameDashboardScope(data, initialDashboard, multiZone) ? data : {...initialDashboard, ...data})
         setSelectedPeriodType(data.registeredPrelevements.selectedPeriodType)
         setSelectedPeriod(data.registeredPrelevements.selectedPeriod)
         setSelectedVolumeYear(data.volumesByUsage.selectedYear)
@@ -803,7 +816,7 @@ const DashboardPage = ({
 
     loadInitialStatistics()
     return () => controller.abort()
-  }, [initialDashboard, initialFilters, multiZone])
+  }, [initialDashboard, initialFilters, initialStatistics, multiZone, restored])
 
   const reloadDashboard = useCallback(async ({
     origin = selectedOrigin ?? 'auto',
@@ -1094,6 +1107,20 @@ const DashboardPage = ({
       )}
     </div>
   )
+
+  if (restored && !dashboard) {
+    return (
+      <main className='fr-container fr-py-6w'>
+        <h1>Tableau de bord</h1>
+        {error ? (
+          <>
+            <DashboardError error={error} />
+            <a className='fr-btn fr-btn--secondary' href='/tableau-de-bord'>Réessayer</a>
+          </>
+        ) : <p role='status'>Chargement de votre tableau de bord…</p>}
+      </main>
+    )
+  }
 
   return (
     <main className='min-h-screen bg-[#f7f7fb] pb-12'>

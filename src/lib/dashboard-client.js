@@ -4,6 +4,13 @@ import {
   buildDashboardWaterResourceSearch
 } from './dashboard-api.js'
 
+export function dashboardReadError(code, detail) {
+  const message = code === 401 ? 'Votre session a expiré. Reconnectez-vous pour charger les données.'
+    : code === 403 ? 'Vous ne pouvez pas consulter les données de ce périmètre.'
+      : detail || 'Impossible de charger le tableau de bord.'
+  return Object.assign(new Error(message), {code})
+}
+
 // Only pending reads are shared. Settled responses are never cached, and an
 // aborted consumer cannot cancel a read still needed by another component.
 export function createDashboardClient({fetchImpl = fetch, concurrency = 4, maxQueued = 32} = {}) {
@@ -23,12 +30,7 @@ export function createDashboardClient({fetchImpl = fetch, concurrency = 4, maxQu
       if (response.ok) throw new Error('Réponse du tableau de bord invalide')
     }
     signal.throwIfAborted()
-    if (!response.ok) {
-      const message = response.status === 401 ? 'Votre session a expiré. Reconnectez-vous pour charger les données.'
-        : response.status === 403 ? 'Vous ne pouvez pas consulter les données de ce périmètre.'
-          : data?.message || 'Impossible de charger le tableau de bord.'
-      throw Object.assign(new Error(message), {code: response.status})
-    }
+    if (!response.ok) throw dashboardReadError(response.status, data?.message)
     return data
   }
 

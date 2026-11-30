@@ -7,9 +7,10 @@ import {
 } from '@/lib/dashboard-api.js'
 import {fetchJSON, withErrorHandling} from '@/server/api-wrapper.js'
 
-export async function getDashboardTerritoryAction(options = {}) {
+export async function getDashboardTerritoryAction(options = {}, {background = false} = {}) {
   return withErrorHandling(async () =>
-    fetchJSON(`api/dashboard/territory${buildDashboardTerritorySearch(options)}`))
+    fetchJSON(`api/dashboard/territory${buildDashboardTerritorySearch(options)}`),
+  {forbiddenOnAccessDenied: !background, redirectOnUnauthorized: !background})
 }
 
 export async function getDashboardMapAction(options) {

@@ -85,6 +85,18 @@ const Page = async ({searchParams}) => {
     sections: isDeclarant ? ['context'] : ['context', 'metrics']
   })
 
+  const dashboard = dashboardResult.success ? dashboardResult.data : null
+  // Start the authorized read before sending the page. React streams the result
+  // independently; the map and the filters do not wait for historical volumes.
+  const initialStatistics = dashboard && (role === 'ADMIN' || dashboard.selectedZoneId)
+    && !(dashboard.registeredPrelevements && dashboard.volumesByUsage)
+    ? getDashboardTerritoryAction({
+      ...initialFilters,
+      ...(role === 'ADMIN' ? {zoneCodes: dashboard.selectedZoneCodes} : {zoneId: dashboard.selectedZoneId}),
+      sections: ['registeredPrelevements', 'volumesByUsage']
+    }, {background: true})
+    : null
+
   return (
     <>
       <StartDsfrOnHydration />
@@ -98,9 +110,10 @@ const Page = async ({searchParams}) => {
             <DashboardDeclarationActions isPreleveur={isPreleveur} />
           </Suspense>
         ) : null}
-        initialDashboard={dashboardResult.success ? dashboardResult.data : null}
+        initialDashboard={dashboard}
         initialError={dashboardResult.success ? null : dashboardResult.error}
         initialFilters={initialFilters}
+        initialStatistics={initialStatistics}
         user={user}
       />
     </>

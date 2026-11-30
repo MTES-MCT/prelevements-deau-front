@@ -81,11 +81,18 @@ test('un rafraîchissement du même utilisateur et de la même URL réinitialise
   }
 })
 
-test('le rendu initial ne calcule pas les agrégations et transmet les filtres pour leur lecture différée', async t => {
+test('la page démarre les indicateurs séparément avec les filtres et le territoire autorisés', async t => {
   for (const role of ['ADMIN', 'DECLARANT', 'INSTRUCTOR']) {
     const flow = harness({role, permissions: ['zone.dashboard.read']})
+    flow.setDashboard({scope: role, selectedZoneId: 'mandat-valide', selectedZoneCodes: ['zone-valide']})
     const dashboard = (await flow.page({period: '2025-08', year: '2025', waterBodyTypes: 'SOUTERRAIN', zones: 'sage-1,sage-2', zoneId: 'ancienne-zone'})).props.children[1]
     t.deepEqual(flow.territoryOptions[0].sections, role === 'DECLARANT' ? ['context'] : ['context', 'metrics'])
+    t.true(dashboard.props.initialStatistics instanceof Promise)
+    t.deepEqual(flow.territoryOptions[1], {
+      ...dashboard.props.initialFilters,
+      sections: ['registeredPrelevements', 'volumesByUsage'],
+      ...(role === 'ADMIN' ? {zoneCodes: ['zone-valide']} : {zoneId: 'mandat-valide'})
+    })
     t.deepEqual(dashboard.props.initialFilters, {
       includePoints: false, period: '2025-08', periodType: undefined, year: '2025', origin: 'auto', flowType: 'PRELEVEMENT',
       waterBodyTypes: 'SOUTERRAIN', waterBodyType: undefined, ...(role === 'ADMIN' && {zoneCodes: ['sage-1', 'sage-2']})
