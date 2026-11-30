@@ -286,11 +286,12 @@ export default function QuickDeclarationReview({declarationId = null, payload, s
 
   return (
     <>
+      {/* Keep the review button in place as asynchronous feedback appears or clears. */}
+      <Button disabled={!payload || saving} nativeButtonProps={modal.buttonProps}>{submitLabel}</Button>
       <div aria-live='polite'>
         {checkStatus}
         <PreviewWarnings groups={groups} payload={payload} declarationId={declarationId} originalDates={originalDates} />
       </div>
-      <Button disabled={!payload || saving} nativeButtonProps={modal.buttonProps}>{submitLabel}</Button>
       <modal.Component
         title={isEditing ? 'Vérifiez vos modifications' : 'Vérifiez votre déclaration'}
         size='large'
