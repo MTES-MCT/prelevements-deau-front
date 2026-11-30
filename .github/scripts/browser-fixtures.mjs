@@ -15,12 +15,14 @@ import {isZoneResourceFixture, handleZoneResourceFixtureRequest} from './zone-re
 import {isQuickExclusionFixture, handleQuickExclusionFixtureRequest} from './quick-exclusion-fixtures.mjs'
 import {isCollectorPointFixture, handleCollectorPointFixture} from './collector-point-fixtures.mjs'
 import {isExploitationUsageFixture, handleExploitationUsageFixture} from './exploitation-usages-fixtures.mjs'
+import {isQuickCorrectionFixture, handleQuickCorrectionFixture} from './quick-correction-fixtures.mjs'
 import {isDeclarationProcessingFixture, handleDeclarationProcessingFixture} from './declaration-processing-fixtures.mjs'
 
 import {isDeclarationFeedFixture, handleDeclarationFeedFixture} from './declaration-feed-fixtures.mjs'
 import {isNativeDeclarationFixture, handleNativeDeclarationFixture} from './native-declaration-fixtures.mjs'
 import {handlePreleveurProfilesFixture} from './preleveur-profiles-fixtures.mjs'
 import {handleLoginSessionFixture} from './login-session-fixtures.mjs'
+import {handleAgentDashboardDefaultFixture} from './agent-dashboard-default-fixtures.mjs'
 import {isDocumentUploadFixture, handleDocumentUploadFixture} from './document-upload-fixtures.mjs'
 
 // Synthetic backend: deliberately no database, outbound HTTP, mail or jobs.
@@ -60,6 +62,7 @@ const api = createServer(async (request, response) => {
 
   if (await handlePreleveurProfilesFixture(request, send)) return
   if (await handleLoginSessionFixture(request, response, send)) return
+  if (await handleAgentDashboardDefaultFixture(request, send)) return
   if (await handleDocumentUploadFixture(request, send)) return
 
   if (pathname === '/__public-stats-fixture-requests' && request.method === 'GET') {
@@ -101,7 +104,7 @@ const api = createServer(async (request, response) => {
       : /^Bearer browser-test-meter-declarant(?:-|$)/.test(request.headers.authorization) ? 'DECLARANT' : null
   const dashboardRole = getDashboardFixtureRole(request.headers.authorization)
   const pointWaterBodyRole = getPointWaterBodyFixtureRole(request.headers.authorization)
-  if (request.headers.authorization !== 'Bearer browser-test-api-token' && !meterRole && !dashboardRole && !pointWaterBodyRole && !isChartSeriesFixture(request.headers.authorization) && !isCountingFixture(request.headers.authorization) && !isCampaignFixture(request.headers.authorization) && !isZoneResourceFixture(request.headers.authorization) && !isQuickExclusionFixture(request.headers.authorization) && !isCollectorPointFixture(request.headers.authorization) && !isExploitationUsageFixture(request.headers.authorization) && !isDeclarationProcessingFixture(request.headers.authorization) && !isDeclarationFeedFixture(request.headers.authorization) && !isNativeDeclarationFixture(request.headers.authorization) && !isDocumentUploadFixture(request.headers.authorization)) {
+  if (request.headers.authorization !== 'Bearer browser-test-api-token' && !meterRole && !dashboardRole && !pointWaterBodyRole && !isChartSeriesFixture(request.headers.authorization) && !isCountingFixture(request.headers.authorization) && !isCampaignFixture(request.headers.authorization) && !isZoneResourceFixture(request.headers.authorization) && !isQuickExclusionFixture(request.headers.authorization) && !isCollectorPointFixture(request.headers.authorization) && !isExploitationUsageFixture(request.headers.authorization) && !isQuickCorrectionFixture(request.headers.authorization) && !isDeclarationProcessingFixture(request.headers.authorization) && !isDeclarationFeedFixture(request.headers.authorization) && !isNativeDeclarationFixture(request.headers.authorization) && !isDocumentUploadFixture(request.headers.authorization)) {
     return send(401, {message: 'Unauthorized'})
   }
 
@@ -114,6 +117,7 @@ const api = createServer(async (request, response) => {
   if (await handleQuickExclusionFixtureRequest(request, send)) return
   if (await handleCollectorPointFixture(request, send)) return
   if (await handleExploitationUsageFixture(request, send)) return
+  if (await handleQuickCorrectionFixture(request, send)) return
   if (await handleDeclarationProcessingFixture(request, send)) return
   if (await handleDeclarationFeedFixture(request, send)) return
   if (await handleNativeDeclarationFixture(request, send)) return

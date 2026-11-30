@@ -1,21 +1,19 @@
 'use client'
 
 import {
-  useCallback, useEffect, useMemo, useRef, useState
+  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 } from 'react'
 
 import {Alert} from '@codegouvfr/react-dsfr/Alert'
 import {Button} from '@codegouvfr/react-dsfr/Button'
 import {SegmentedControl} from '@codegouvfr/react-dsfr/SegmentedControl'
-import dynamic from 'next/dynamic'
-import Link from 'next/link'
 
 import UsageCombobox, {compareUsageOptions, findUsageOptionById, formatUsageOptionLabel} from '@/components/form/usage-combobox.js'
 import DateRangePicker from '@/components/ui/date-range-picker.js'
 import {useAuth} from '@/contexts/auth-context.js'
 import {getDeclarantTitleFromUser} from '@/lib/declarants.js'
 import {countEditableNumberCharacters, formatNumberInput, getFormattedCaretPosition, normalizeNumberInput} from '@/lib/decimal-input.js'
-import {getCountingCodeLabel, getExploitationEntryId, withCountingCode} from '@/lib/exploitation-identity.js'
+import {getCountingCodeLabel, getExploitationEntryId, getQuickFormExploitationIds, withCountingCode} from '@/lib/exploitation-identity.js'
 import {
   getPointFlowType,
   getPointFlowTypeColors,
@@ -32,33 +30,32 @@ import {
   replacePointUsageName
 } from '@/lib/quick-declaration-point-name.js'
 import {
-  getMyDeclarationSubmissionSuccessURL,
-  getMyDeclarationURL
-} from '@/lib/urls.js'
+  buildQuickEditorDraft, getQuickCorrectionFormContext, getQuickDateErrors, getQuickEditorLabel,
+  getQuickMeasureBadge, getQuickMeasurementDates, switchQuickRowValue
+} from '@/lib/quick-declaration-draft.js'
+import {formatQuickDate} from '@/lib/quick-declaration-review.js'
+import {getMyDeclarationSubmissionSuccessURL} from '@/lib/urls.js'
 import {getUsageParent, normalizeUsageOption} from '@/lib/water-uses.js'
-import {
-  createQuickDeclarationAction,
-  getQuickDeclarationContextAction,
-  previewQuickDeclarationConflictsAction
-} from '@/server/actions/declarations.js'
+import {getQuickDeclarationContextAction} from '@/server/actions/declarations.js'
 import {editPointUsageNameAction} from '@/server/actions/points-prelevement.js'
 import {formatNumber} from '@/utils/number.js'
 
-const QuickDeclarationMap = dynamic(
-  () => import('./quick-declaration-map.js'),
-  {
-    loading: () => (
-      <div className='flex h-full items-center justify-center bg-gray-100' role='status'>
-        Chargement de la carte…
-      </div>
-    ),
-    ssr: false
-  }
-)
+import QuickDeclarationMapPanel, {QuickDeclarationLayout} from './quick-declaration-map-panel.js'
+import QuickDeclarationReview from './quick-declaration-review.js'
+
+const subscribeToHydration = () => () => {}
+const getClientSnapshot = () => true
+const getServerSnapshot = () => false
 
 const POINTS_CONTACT_EMAIL = 'contact@partageonsleau.beta.gouv.fr'
 const POINTS_CONTACT_SUBJECT_SUFFIX = 'Modification sur mes points de prélèvements'
 const ENTRY_GRID_COLUMNS_CLASS_NAME = 'md:grid-cols-[minmax(190px,1fr)_96px_minmax(170px,220px)]'
+const CORRECTION_GRID_COLUMNS_CLASS_NAME = 'md:grid-cols-[minmax(148px,1fr)_minmax(96px,112px)_minmax(116px,170px)_5.25rem]'
+const MEASURE_BADGE_CLASSES = {
+  'Ajouté': 'fr-badge--success',
+  'Supprimé': 'fr-badge--error',
+  'Modifié': 'fr-badge--info'
+}
 
 const QUICK_DECLARATION_MEASUREMENT_TYPES = Object.freeze({
   INDEX: 'INDEX',
@@ -97,7 +94,7 @@ function getPreleveurId(preleveur) {
 }
 
 function getPointId(point) {
-  return getExploitationEntryId(point)
+  return point?.formEntryId ?? getExploitationEntryId(point)
 }
 
 function getDeclarantContactName(declarant) {
@@ -133,10 +130,6 @@ function todayISO() {
   const today = new Date()
   today.setMinutes(today.getMinutes() - today.getTimezoneOffset())
   return today.toISOString().slice(0, 10)
-}
-
-function isFutureDate(value, maxDate) {
-  return Boolean(value && maxDate && value > maxDate)
 }
 
 function formatDate(value) {
@@ -222,6 +215,7 @@ function getRowState(rows, pointId) {
 
   return {
     value: row.value ?? row.index ?? '',
+    valueDrafts: row.valueDrafts,
     usageId: row.usageId ?? '',
     usageName: row.usageName ?? '',
     usageSearch: row.usageSearch
@@ -311,41 +305,6 @@ function getLastVolumePeriodLabel(point) {
   ].filter(Boolean).join(' · ')
 }
 
-function getWarning({
-  measurementType,
-  point,
-  readingDate,
-  row
-}) {
-  if (!isIndexMeasurementType(measurementType) || !point?.lastReading || row.value === '' || !readingDate) {
-    return null
-  }
-
-  const value = Number(row.value)
-  const previousValue = Number(point.lastReading.value)
-
-  if (!Number.isFinite(value) || !Number.isFinite(previousValue)) {
-    return null
-  }
-
-  const readingTime = Date.parse(`${readingDate}T00:00:00.000Z`)
-  const previousTime = Date.parse(point.lastReading.date)
-
-  if (!Number.isFinite(readingTime) || !Number.isFinite(previousTime)) {
-    return null
-  }
-
-  if (readingTime >= previousTime && value < previousValue) {
-    return `⚠ inférieur au dernier index (${formatNumber(previousValue)} m³ au ${formatDate(point.lastReading.date)})`
-  }
-
-  if (readingTime < previousTime && value > previousValue) {
-    return `⚠ date antérieure au dernier index (${formatNumber(previousValue)} m³ au ${formatDate(point.lastReading.date)})`
-  }
-
-  return null
-}
-
 function buildUsageOptionsForPoint(point, globalUsageOptions) {
   const byValue = new Map()
 
@@ -409,23 +368,17 @@ function canSubmitQuickDeclaration({
   context,
   entries,
   isContextLoading,
-  isSubmitting,
   isUsageNameSaving,
   validationErrors
 }) {
-  return !isSubmitting
-    && !isContextLoading
+  return !isContextLoading
     && !isUsageNameSaving
     && Boolean(context)
     && entries.length > 0
     && validationErrors.length === 0
 }
 
-function getSubmitButtonLabel(isSubmitting, entriesCount, measurementType) {
-  if (isSubmitting) {
-    return 'Soumission…'
-  }
-
+function getSubmitButtonLabel(entriesCount, measurementType) {
   if (entriesCount > 0) {
     const noun = getMeasurementEntryNoun(measurementType)
     return `Soumettre ${entriesCount} ${noun}${entriesCount > 1 ? 's' : ''}`
@@ -434,171 +387,11 @@ function getSubmitButtonLabel(isSubmitting, entriesCount, measurementType) {
   return 'Soumettre'
 }
 
-function getOverwriteSubmitButtonLabel(submitButtonLabel, overwriteWarning) {
-  if (overwriteWarning?.needsConfirmation) {
-    return 'Confirmer l’écrasement et soumettre'
-  }
-
-  return submitButtonLabel
-}
-
-function getQuickDeclarationSubmitSignature({
-  declarantUserId,
-  entries,
-  measurementType,
-  periodEndDate,
-  periodStartDate,
-  readingDate
-}) {
-  return JSON.stringify({
-    declarantUserId: declarantUserId ?? null,
-    entries: [...entries]
-      .map(entry => ({
-        exploitationId: entry.exploitationId,
-        pointPrelevementId: entry.pointPrelevementId,
-        usageId: entry.usageId,
-        value: entry.value ?? entry.index ?? null
-      }))
-      .sort((a, b) => (a.exploitationId || a.pointPrelevementId).localeCompare(b.exploitationId || b.pointPrelevementId)),
-    measurementType,
-    periodEndDate,
-    periodStartDate,
-    readingDate
-  })
-}
-
-function getConflictMetricLabel(conflict) {
-  if (conflict?.flowType === POINT_FLOW_TYPES.REJET || conflict?.metricTypeCode === 'volume rejeté') {
-    return 'volume rejeté'
-  }
-
-  return 'volume prélevé'
-}
-
-function getConflictValueLabel(conflict) {
-  const value = formatNumber(conflict.value, {maximumFractionDigits: 2})
-
-  return `${value} ${conflict.unit || 'm³'}`
-}
-
-function getConflictDeclarationURL(conflict) {
-  if (conflict.declarationId) {
-    return getMyDeclarationURL({id: conflict.declarationId})
-  }
-
-  return null
-}
-
-function getConflictDeclarationLabel(conflict) {
-  if (conflict.declarationCode) {
-    return `Déclaration n°${conflict.declarationCode}`
-  }
-
-  if (conflict.declarationId) {
-    return 'Déclaration source'
-  }
-
-  if (conflict.sourceId) {
-    return 'Source sans déclaration associée'
-  }
-
-  return 'Origine non renseignée'
-}
-
-function groupOverwriteConflictsByPoint(conflicts = []) {
-  const groupsByPoint = new Map()
-
-  for (const conflict of conflicts) {
-    const pointKey = conflict.exploitationId || conflict.pointPrelevementId || conflict.pointPrelevementName || conflict.chunkValueId
-
-    if (!groupsByPoint.has(pointKey)) {
-      groupsByPoint.set(pointKey, {
-        key: pointKey,
-        pointName: withCountingCode(conflict.pointPrelevementName || 'Point de prélèvement', conflict),
-        conflicts: []
-      })
-    }
-
-    groupsByPoint.get(pointKey).conflicts.push(conflict)
-  }
-
-  return [...groupsByPoint.values()]
-}
-
-function getOverwriteWarningTitle(conflicts = []) {
-  if (conflicts.length === 1) {
-    const [conflict] = conflicts
-    const period = getPeriodLabel(conflict)
-    const pointName = withCountingCode(conflict.pointPrelevementName || 'ce point', conflict)
-    const metricLabel = getConflictMetricLabel(conflict)
-
-    if (period) {
-      return `Le ${metricLabel} de ${pointName} sur ${period} sera écrasé`
-    }
-
-    return `Le ${metricLabel} de ${pointName} sera écrasé`
-  }
-
-  return `${conflicts.length} volumes existants seront écrasés`
-}
-
-function getOverwriteWarningDescription(conflicts = []) {
-  if (conflicts.length === 1) {
-    return 'En confirmant, ce volume existant sera remplacé par votre nouvelle saisie.'
-  }
-
-  return 'En confirmant, les volumes suivants seront remplacés par votre nouvelle saisie.'
-}
-
-function getMeasurementDateValidationErrors({
-  maxReadingDate,
-  measurementType,
-  periodEndDate,
-  periodStartDate,
-  readingDate
-}) {
-  const validationErrors = []
-
-  if (isIndexMeasurementType(measurementType)) {
-    if (!readingDate) {
-      validationErrors.push('La date de relevé est obligatoire.')
-    }
-
-    if (isFutureDate(readingDate, maxReadingDate)) {
-      validationErrors.push('La date de relevé ne peut pas être dans le futur.')
-    }
-
-    return validationErrors
-  }
-
-  if (!periodStartDate) {
-    validationErrors.push('La date de début est obligatoire.')
-  }
-
-  if (!periodEndDate) {
-    validationErrors.push('La date de fin est obligatoire.')
-  }
-
-  if (isFutureDate(periodStartDate, maxReadingDate)) {
-    validationErrors.push('La date de début ne peut pas être dans le futur.')
-  }
-
-  if (isFutureDate(periodEndDate, maxReadingDate)) {
-    validationErrors.push('La date de fin ne peut pas être dans le futur.')
-  }
-
-  if (periodStartDate && periodEndDate && periodEndDate < periodStartDate) {
-    validationErrors.push('La date de fin doit être postérieure ou égale à la date de début.')
-  }
-
-  return validationErrors
-}
-
-function getEntryRowClassName({hasHistory, hasValue, isHighlighted}) {
+function getEntryRowClassName({hasHistory, hasValue, isHighlighted, isCorrection}) {
   return classNames(
     'grid cursor-pointer grid-cols-1 gap-2 border-b border-r border-l-4 px-2 py-1.5 transition md:items-start',
     'border-b-gray-200 border-r-gray-200',
-    ENTRY_GRID_COLUMNS_CLASS_NAME,
+    isCorrection ? CORRECTION_GRID_COLUMNS_CLASS_NAME : ENTRY_GRID_COLUMNS_CLASS_NAME,
     hasValue && 'border-l-green-600 bg-green-50 shadow-xs',
     !hasValue && isHighlighted && 'border-l-blue-500 bg-blue-50',
     !hasValue && !isHighlighted && hasHistory && 'border-l-gray-400 bg-gray-50 hover:bg-gray-100',
@@ -623,6 +416,9 @@ function isQuickDeclarationRowControl(target) {
 
 const QuickDeclarationToolbar = ({
   availablePreleveurs,
+  dateHint,
+  disableDates,
+  inputsDisabled,
   isUsageNameSaving,
   maxReadingDate,
   measurementType,
@@ -650,6 +446,7 @@ const QuickDeclarationToolbar = ({
             label: segment.label,
             nativeInputProps: {
               checked: measurementType === segment.value,
+              disabled: inputsDisabled,
               onChange: () => setMeasurementType(segment.value)
             }
           }))}
@@ -685,13 +482,18 @@ const QuickDeclarationToolbar = ({
                 id='quick-reading-date'
                 className='fr-input'
                 type='date'
+                aria-describedby={dateHint ? 'quick-reading-date-hint' : undefined}
+                disabled={disableDates}
                 value={readingDate}
                 max={maxReadingDate}
                 onChange={event => setReadingDate(event.target.value)}
               />
+              {dateHint && <p id='quick-reading-date-hint' className='fr-hint-text fr-mt-1v'>{dateHint}</p>}
             </div>
           ) : (
             <DateRangePicker
+              disabled={disableDates}
+              hint={dateHint}
               endDate={periodEndDate}
               maxDate={maxReadingDate}
               startDate={periodStartDate}
@@ -808,11 +610,11 @@ const QuickDeclarationEntryRow = ({
   handleValueChange,
   hoveredPointId,
   inputRefs,
+  inputsDisabled,
   measurementType,
   onUsageNameSaved,
   onUsageNameSavingChange,
   point,
-  readingDate,
   row,
   setActivePointId,
   setHoveredPointId,
@@ -822,15 +624,18 @@ const QuickDeclarationEntryRow = ({
   const hasValue = row.value !== ''
   const hasHistory = hasDeclarationHistory(point)
   const isIndexMeasurement = isIndexMeasurementType(measurementType)
-  const warning = getWarning({
-    measurementType,
-    point,
-    readingDate,
-    row
-  })
-  const lastReadingLabel = isIndexMeasurement ? getLastReadingLabel(point) : null
+  const correction = point.correction
+  const [isEditingMeasure, setIsEditingMeasure] = useState(false)
+  const valueReadOnly = Boolean(correction) && !isEditingMeasure
+  const editLabel = correction && `Modifier la saisie de ${correction.label}`
+  const original = correction?.original
+  const badge = correction && getQuickMeasureBadge(original, row, measurementType, correction.originalType)
+  const showInitial = original && (badge || correction.showOriginalDates)
+  const meter = correction && (point.compteurName || point.serialNumber)
+  const lastReadingLabel = isIndexMeasurement && (!correction || !row.changed) ? getLastReadingLabel(point) : null
   const lastVolumePeriodLabel = isIndexMeasurement ? null : getLastVolumePeriodLabel(point)
-  const isHighlighted = isPointIdEqual(pointId, hoveredPointId) || isPointIdEqual(pointId, activePointId)
+  const physicalId = getQuickDeclarationPointId(point)
+  const isHighlighted = [hoveredPointId, activePointId].some(id => isPointIdEqual(pointId, id) || (correction && isPointIdEqual(physicalId, id)))
   const usageOptions = buildUsageOptionsForPoint(point, globalUsageOptions).sort(compareUsageOptions)
   const usageSearchValue = getUsageSearchValue(row, usageOptions)
   const usageName = getPointUsageNameDraft(point, row)
@@ -920,7 +725,9 @@ const QuickDeclarationEntryRow = ({
     <div
       key={pointId}
       role='listitem'
-      className={getEntryRowClassName({hasHistory, hasValue, isHighlighted})}
+      data-point-id={physicalId}
+      data-map-highlighted={isHighlighted}
+      className={getEntryRowClassName({hasHistory, hasValue, isHighlighted, isCorrection: Boolean(correction)})}
       onClick={event => {
         if (!isQuickDeclarationRowControl(event.target)) {
           focusPoint(pointId)
@@ -942,7 +749,7 @@ const QuickDeclarationEntryRow = ({
           >
             {pointName}
           </button>
-          {!isUsageNameEditing && hasDistinctUsageName && (
+          {!correction && !isUsageNameEditing && hasDistinctUsageName && (
             <button
               type='button'
               className='fr-icon-edit-line inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-gray-500 hover:bg-[var(--background-alt-blue-france-hover)] hover:text-[#000091] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0a76f6] [&::after]:![--icon-size:0.7rem] [&::before]:![--icon-size:0.7rem]'
@@ -952,7 +759,7 @@ const QuickDeclarationEntryRow = ({
             />
           )}
         </div>
-        {!isUsageNameEditing && (
+        {!correction && !isUsageNameEditing && (
           <div className='mt-0.5 flex min-h-5 min-w-0 items-center justify-between gap-2'>
             <div className='flex min-w-0 items-center gap-1'>
               {hasDistinctUsageName ? (
@@ -1045,9 +852,20 @@ const QuickDeclarationEntryRow = ({
           </div>
         )}
         {point.countingCode && <p className='fr-text--xs fr-mb-0 mt-1'>{getCountingCodeLabel(point)}</p>}
+        {meter && <p className='fr-text--xs fr-mb-0 mt-1'>Compteur {meter}</p>}
+        {showInitial && (
+          <p className='fr-hint-text fr-mb-0 mt-1 text-[0.72rem] leading-tight'>
+            Saisie initiale · {formatNumberInput(original.value)} m³
+            {(correction.showOriginalDates || !hasValue) && (
+              correction.originalType === 'INDEX'
+                ? ` le ${formatQuickDate(original.readingDate)}`
+                : ` du ${formatQuickDate(original.periodStartDate)} au ${formatQuickDate(original.periodEndDate)}`
+            )}
+          </p>
+        )}
         {lastReadingLabel && (
           <p className='fr-hint-text fr-mb-0 mt-1 text-[0.72rem] leading-tight'>
-            Dernier index : {lastReadingLabel}
+            {correction ? 'Index précédent · ' : 'Dernier index : '}{lastReadingLabel}
           </p>
         )}
         {lastVolumePeriodLabel && (
@@ -1069,17 +887,21 @@ const QuickDeclarationEntryRow = ({
               }
             }}
             id={valueInputId}
-            aria-label={`${valueLabel} — ${withCountingCode(pointName, point)}`}
+            aria-label={`${valueLabel} — ${correction?.label ?? withCountingCode(pointName, point)}`}
             className={classNames(
               'fr-input quick-declaration-control text-right text-xs font-semibold tabular-nums',
-              hasValue && 'bg-white'
+              hasValue && 'bg-white',
+              valueReadOnly && '!bg-transparent !bg-none !shadow-none'
             )}
             type='text'
             inputMode='decimal'
+            disabled={inputsDisabled}
+            readOnly={valueReadOnly}
             value={formatNumberInput(row.value)}
-            placeholder='0'
+            placeholder={correction ? 'Aucune' : '0'}
             onFocus={() => setActivePointId(pointId)}
-            onChange={event => handleValueChange(pointId, event)}
+            onBlur={correction ? () => setIsEditingMeasure(false) : undefined}
+            onChange={event => { if (!valueReadOnly) handleValueChange(pointId, event) }}
             onKeyDown={event => {
               if (event.key === 'Enter') {
                 event.preventDefault()
@@ -1088,11 +910,6 @@ const QuickDeclarationEntryRow = ({
             }}
           />
         </div>
-        {warning && (
-          <p className='fr-hint-text fr-mb-0 mt-2 text-[0.72rem] leading-tight text-orange-700'>
-            {warning}
-          </p>
-        )}
       </div>
 
       <div className='fr-input-group fr-mb-0 cursor-default'>
@@ -1101,6 +918,8 @@ const QuickDeclarationEntryRow = ({
           <UsageCombobox
             id={usageInputId}
             options={usageOptions}
+            readOnly={Boolean(correction)}
+            placeholder={correction ? 'Non renseigné' : undefined}
             value={usageSearchValue}
             warning={usageSearchValue && !row.usageId ? 'Sélectionnez un usage proposé.' : null}
             onFocus={() => setActivePointId(pointId)}
@@ -1108,12 +927,34 @@ const QuickDeclarationEntryRow = ({
           />
         </div>
       </div>
+      {correction && (
+        <div className='flex flex-wrap items-center justify-end gap-1 md:flex-col md:items-end'>
+          {badge && <span className={classNames('fr-badge fr-badge--sm fr-badge--no-icon', MEASURE_BADGE_CLASSES[badge])}>{badge}</span>}
+          <Button
+            type='button'
+            className={isEditingMeasure && badge ? 'fr-hidden' : 'shrink-0'}
+            size='small'
+            priority='tertiary no outline'
+            iconId='fr-icon-edit-line'
+            title={editLabel}
+            disabled={inputsDisabled}
+            nativeButtonProps={{'aria-label': editLabel, 'aria-controls': valueInputId}}
+            onClick={() => {
+              // Mobile keyboards need focus during this click, on an already editable input.
+              inputRefs.current[pointId].readOnly = false
+              setIsEditingMeasure(true)
+              focusPoint(pointId)
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }
 
 const QuickDeclarationEntryList = ({
   activePointId,
+  changedEntryIds,
   entryPoints,
   focusNextPoint,
   focusPoint,
@@ -1121,10 +962,10 @@ const QuickDeclarationEntryList = ({
   handleValueChange,
   hoveredPointId,
   inputRefs,
+  inputsDisabled,
   measurementType,
   onUsageNameSaved,
   onUsageNameSavingChange,
-  readingDate,
   rows,
   setActivePointId,
   setHoveredPointId,
@@ -1158,12 +999,13 @@ const QuickDeclarationEntryList = ({
               <div
                 className={classNames(
                   'hidden sticky top-0 z-10 gap-2 border-y border-gray-200 bg-white px-2 py-1 text-xs font-bold text-gray-600 md:grid',
-                  ENTRY_GRID_COLUMNS_CLASS_NAME
+                  group.points[0].correction ? CORRECTION_GRID_COLUMNS_CLASS_NAME : ENTRY_GRID_COLUMNS_CLASS_NAME
                 )}
               >
                 <div>Point</div>
                 <div>{getMeasurementInputLabel(measurementType)}</div>
                 <div>Usage</div>
+                {group.points[0].correction && <div className='sr-only'>Action</div>}
               </div>
 
               <div role='list'>
@@ -1180,10 +1022,10 @@ const QuickDeclarationEntryList = ({
                       handleValueChange={handleValueChange}
                       hoveredPointId={hoveredPointId}
                       inputRefs={inputRefs}
+                      inputsDisabled={inputsDisabled}
                       measurementType={measurementType}
                       point={point}
-                      readingDate={readingDate}
-                      row={getRowState(rows, pointId)}
+                      row={{...getRowState(rows, pointId), changed: changedEntryIds?.has(point.id)}}
                       setActivePointId={setActivePointId}
                       setHoveredPointId={setHoveredPointId}
                       updateRow={updateRow}
@@ -1201,138 +1043,12 @@ const QuickDeclarationEntryList = ({
   )
 }
 
-const OverwriteConflictListItem = ({conflict}) => {
-  const period = getPeriodLabel(conflict)
-  const declarationURL = getConflictDeclarationURL(conflict)
-  const declarationLabel = getConflictDeclarationLabel(conflict)
-
-  return (
-    <li className='border-t border-gray-200 py-2 first:border-t-0'>
-      <div className='flex flex-col gap-1 md:flex-row md:items-start md:justify-between md:gap-4'>
-        <div className='min-w-0'>
-          <p className='fr-mb-0 text-sm font-medium text-gray-900'>
-            {getConflictMetricLabel(conflict)} - {getConflictValueLabel(conflict)}
-          </p>
-          {period && (
-            <p className='fr-hint-text fr-mb-0 text-sm'>
-              Période : {period}
-            </p>
-          )}
-        </div>
-        {declarationURL ? (
-          <Link prefetch={false} className='fr-link shrink-0 text-sm' href={declarationURL}>
-            {declarationLabel}
-          </Link>
-        ) : (
-          <span className='shrink-0 text-sm text-gray-600'>{declarationLabel}</span>
-        )}
-      </div>
-    </li>
-  )
-}
-
-const OverwriteConflictPointGroup = ({group}) => (
-  <section className='border-b border-gray-200 p-3 last:border-b-0'>
-    <div className='fr-mb-1v flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between'>
-      <p className='fr-mb-0 font-semibold text-gray-900'>{group.pointName}</p>
-      <p className='fr-mb-0 text-xs uppercase tracking-wide text-gray-500'>
-        {group.conflicts.length} volume{group.conflicts.length > 1 ? 's' : ''}
-      </p>
-    </div>
-    <ul className='fr-mb-0 list-none pl-0'>
-      {group.conflicts.map(conflict => (
-        <OverwriteConflictListItem key={conflict.chunkValueId} conflict={conflict} />
-      ))}
-    </ul>
-  </section>
-)
-
-const OverwriteConflictsList = ({conflicts}) => {
-  const groups = groupOverwriteConflictsByPoint(conflicts)
-
-  return (
-    <div className='fr-mt-2w max-h-80 overflow-y-auto border border-gray-200 bg-white'>
-      {groups.map(group => (
-        <OverwriteConflictPointGroup key={group.key} group={group} />
-      ))}
-    </div>
-  )
-}
-
-const QuickDeclarationSubmission = ({
-  canSubmit,
-  entries,
-  hasAnyValue,
-  measurementType,
-  overwriteWarning,
-  submit,
-  submitButtonLabel,
-  submitResult,
-  validationErrors
-}) => (
-  <>
-    {validationErrors.length > 0 && hasAnyValue && (
-      <Alert
-        className='fr-mb-2w'
-        severity='error'
-        title='Saisie incomplète'
-        description={validationErrors[0]}
-      />
-    )}
-
-    {overwriteWarning?.needsConfirmation && (
-      <Alert
-        className='fr-mb-2w'
-        severity='warning'
-        title={getOverwriteWarningTitle(overwriteWarning.conflicts)}
-        description={(
-          <>
-            <p className='fr-mb-1w'>
-              {getOverwriteWarningDescription(overwriteWarning.conflicts)}
-            </p>
-            <OverwriteConflictsList conflicts={overwriteWarning.conflicts} />
-          </>
-        )}
-      />
-    )}
-
-    <div className='fr-mt-2w flex flex-col gap-2 md:flex-row md:items-center'>
-      <Button priority='primary' disabled={!canSubmit} onClick={submit}>
-        {getOverwriteSubmitButtonLabel(submitButtonLabel, overwriteWarning)}
-      </Button>
-      {entries.length === 0 && (
-        <p className='fr-hint-text fr-mb-0'>
-          Saisissez au moins {isIndexMeasurementType(measurementType) ? 'un index' : 'un volume'} pour soumettre.
-        </p>
-      )}
-    </div>
-
-    {submitResult?.status === 'success' && (
-      <Alert
-        className='fr-mt-2w'
-        severity='success'
-        title='Déclaration créée'
-        description={submitResult.message}
-      />
-    )}
-
-    {submitResult?.status === 'error' && (
-      <Alert
-        className='fr-mt-2w'
-        severity='error'
-        title='Soumission impossible'
-        description={submitResult.message}
-      />
-    )}
-  </>
-)
-
 const QuickDeclarationEntriesPanel = ({
   activePointId,
-  canSubmit,
   comment,
   context,
-  entries,
+  changedEntryIds,
+  isCorrection,
   entryPoints,
   focusNextPoint,
   focusPoint,
@@ -1341,19 +1057,16 @@ const QuickDeclarationEntriesPanel = ({
   hasAnyValue,
   hoveredPointId,
   inputRefs,
+  inputsDisabled,
   measurementType,
   onUsageNameSaved,
   onUsageNameSavingChange,
-  overwriteWarning,
+  review,
   pointsCount,
-  readingDate,
   rows,
   setActivePointId,
   setComment,
   setHoveredPointId,
-  submit,
-  submitButtonLabel,
-  submitResult,
   updateRow,
   validationErrors
 }) => {
@@ -1364,7 +1077,9 @@ const QuickDeclarationEntriesPanel = ({
   return (
     <>
       <QuickDeclarationEntryList
+        key={isCorrection ? measurementType : undefined}
         activePointId={activePointId}
+        changedEntryIds={changedEntryIds}
         entryPoints={entryPoints}
         focusNextPoint={focusNextPoint}
         focusPoint={focusPoint}
@@ -1372,8 +1087,8 @@ const QuickDeclarationEntriesPanel = ({
         handleValueChange={handleValueChange}
         hoveredPointId={hoveredPointId}
         inputRefs={inputRefs}
+        inputsDisabled={inputsDisabled}
         measurementType={measurementType}
-        readingDate={readingDate}
         rows={rows}
         setActivePointId={setActivePointId}
         setHoveredPointId={setHoveredPointId}
@@ -1382,35 +1097,33 @@ const QuickDeclarationEntriesPanel = ({
         onUsageNameSavingChange={onUsageNameSavingChange}
       />
 
-      <div className='fr-input-group fr-mt-2w fr-mb-2w'>
-        <label className='fr-label' htmlFor='quick-comment'>Commentaire facultatif</label>
-        <textarea
-          id='quick-comment'
-          className='fr-input'
-          rows={2}
-          value={comment}
-          onChange={event => setComment(event.target.value)}
-        />
-      </div>
+      {!isCorrection && (
+        <div className='fr-input-group fr-mt-2w fr-mb-2w'>
+          <label className='fr-label' htmlFor='quick-comment'>Commentaire facultatif</label>
+          <textarea
+            id='quick-comment'
+            className='fr-input'
+            rows={2}
+            value={comment}
+            onChange={event => setComment(event.target.value)}
+          />
+        </div>
+      )}
 
-      <QuickDeclarationSubmission
-        canSubmit={canSubmit}
-        entries={entries}
-        hasAnyValue={hasAnyValue}
-        measurementType={measurementType}
-        overwriteWarning={overwriteWarning}
-        submit={submit}
-        submitButtonLabel={submitButtonLabel}
-        submitResult={submitResult}
-        validationErrors={validationErrors}
-      />
+      {hasAnyValue && validationErrors.length > 0 && (
+        <Alert className='fr-mb-2w' severity='error' title='Saisie incomplète' description={validationErrors[0]} />
+      )}
+      {isCorrection && !hasAnyValue && <p role='status'>Toutes les mesures seront retirées de cette déclaration.</p>}
+      {review}
+      {!isCorrection && !hasAnyValue && <p className='fr-hint-text fr-mt-1w'>Saisissez au moins {isIndexMeasurementType(measurementType) ? 'un index' : 'un volume'} pour soumettre.</p>}
     </>
   )
 }
 
-const QuickDeclarationMapPanel = ({
+const DeclarationMapPanel = ({
   activePointId,
   context,
+  isCorrection,
   declaredPointIds,
   declarantName,
   entryPoints,
@@ -1422,49 +1135,39 @@ const QuickDeclarationMapPanel = ({
   selectedPointIds,
   setHoveredPointId
 }) => {
-  if (!context || pointsCount === 0) {
-    return null
-  }
+  const mapPoints = useMemo(() => [...new Map(entryPoints.map(point => [getQuickDeclarationPointId(point), point])).values()], [entryPoints])
+  if (!context || pointsCount === 0) return null
 
   const pointsContactMailto = buildPointsContactMailto(declarantName)
-  const getPhysicalPointId = entryId => getQuickDeclarationPointId(entryPoints.find(point => getPointId(point) === entryId))
-  const mapPoints = [...new Map(entryPoints.map(point => [getQuickDeclarationPointId(point), point])).values()]
+  const getPhysicalPointId = entryId => getQuickDeclarationPointId(entryPoints.find(point => getPointId(point) === entryId || getQuickDeclarationPointId(point) === entryId))
   const mapDisplayNames = Object.fromEntries(entryPoints.map(point => [getQuickDeclarationPointId(point), pointDisplayNames[getPointId(point)]]))
   const getEntryIdForPoint = pointId => {
-    const current = entryPoints.find(point => getPointId(point) === activePointId && getQuickDeclarationPointId(point) === pointId)
-    return getPointId(current || entryPoints.find(point => getQuickDeclarationPointId(point) === pointId))
+    const countings = entryPoints.filter(point => getQuickDeclarationPointId(point) === pointId)
+    // A shared marker cannot designate one historical meter over another.
+    if (isCorrection && countings.length > 1) return pointId
+    return getPointId(countings.find(point => getPointId(point) === activePointId) || countings[0])
   }
 
   return (
-    <aside className='sticky top-0 z-20 order-2 self-start bg-white pb-2 shadow-xs xl:order-none xl:col-start-2 xl:row-start-1 xl:top-3 xl:pb-0 xl:shadow-none'>
-      <div className='fr-mb-1v text-center'>
-        <a
-          className='fr-link text-xs'
-          href={pointsContactMailto}
-          rel='noreferrer'
-          target='_blank'
-        >
-          Signaler une modification sur mes points
-        </a>
-      </div>
-      <div className='h-[220px] sm:h-[260px] md:h-[300px] xl:h-[calc(100vh-4rem)]'>
-        <QuickDeclarationMap
-          points={mapPoints}
-          activePointId={getPhysicalPointId(activePointId)}
-          hoveredPointId={getPhysicalPointId(hoveredPointId)}
-          pointDisplayNames={mapDisplayNames}
-          selectedPointIds={[...new Set(selectedPointIds.map(getPhysicalPointId).filter(Boolean))]}
-          declaredPointIds={[...new Set(declaredPointIds.map(getPhysicalPointId).filter(Boolean))]}
-          focusRequestId={focusRequestId}
-          onHoverPoint={pointId => setHoveredPointId(pointId ? getEntryIdForPoint(pointId) : null)}
-          onFocusPoint={pointId => focusPoint(getEntryIdForPoint(pointId))}
-        />
-      </div>
-    </aside>
+    <QuickDeclarationMapPanel
+      fitAllInitially={isCorrection}
+      contactHref={isCorrection ? undefined : pointsContactMailto}
+      points={mapPoints}
+      activePointId={getPhysicalPointId(activePointId)}
+      hoveredPointId={getPhysicalPointId(hoveredPointId)}
+      pointDisplayNames={mapDisplayNames}
+      selectedPointIds={[...new Set(selectedPointIds.map(getPhysicalPointId).filter(Boolean))]}
+      declaredPointIds={[...new Set(declaredPointIds.map(getPhysicalPointId).filter(Boolean))]}
+      focusRequestId={focusRequestId}
+      onHoverPoint={pointId => setHoveredPointId(pointId ? getEntryIdForPoint(pointId) : null)}
+      onFocusPoint={pointId => focusPoint(getEntryIdForPoint(pointId))}
+    />
   )
 }
 
 const QuickDeclarationForm = ({
+  declaration,
+  returnHref,
   availablePreleveurs = [],
   declarantRole,
   quickDeclarationEnabled = true,
@@ -1473,25 +1176,25 @@ const QuickDeclarationForm = ({
   onSubmitted
 }) => {
   const {user} = useAuth()
+  const correction = useMemo(() => declaration ? getQuickCorrectionFormContext(declaration) : null, [declaration])
+  const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const inputsDisabled = Boolean(correction) && !hydrated
   const initialPreleveurId = getInitialPreleveurId(availablePreleveurs)
   const [selectedPreleveurId, setSelectedPreleveurId] = useState(initialPreleveurId)
-  const [context, setContext] = useState(null)
+  const [context, setContext] = useState(correction?.context ?? null)
   const [contextError, setContextError] = useState(null)
   const [isContextLoading, setIsContextLoading] = useState(false)
   const maxReadingDate = useMemo(todayISO, [])
-  const [measurementType, setMeasurementType] = useState(QUICK_DECLARATION_MEASUREMENT_TYPES.INDEX)
-  const [readingDate, setReadingDate] = useState(maxReadingDate)
-  const [periodStartDate, setPeriodStartDate] = useState('')
-  const [periodEndDate, setPeriodEndDate] = useState('')
+  const [measurementType, setMeasurementType] = useState(declaration?.measurementType ?? QUICK_DECLARATION_MEASUREMENT_TYPES.INDEX)
+  const [readingDate, setReadingDate] = useState(correction?.initial.dates.readingDate ?? maxReadingDate)
+  const [periodStartDate, setPeriodStartDate] = useState(correction?.initial.dates.periodStartDate ?? '')
+  const [periodEndDate, setPeriodEndDate] = useState(correction?.initial.dates.periodEndDate ?? '')
   const [comment, setComment] = useState('')
-  const [rows, setRows] = useState({})
+  const [rows, setRows] = useState(correction?.rows ?? {})
   const [activePointId, setActivePointId] = useState(null)
   const [focusRequestId, setFocusRequestId] = useState(0)
   const [hoveredPointId, setHoveredPointId] = useState(null)
-  const [isSubmitting, setIsSubmitting] = useState(false)
   const [usageNameSavingPointIds, setUsageNameSavingPointIds] = useState([])
-  const [submitResult, setSubmitResult] = useState(null)
-  const [overwriteWarning, setOverwriteWarning] = useState(null)
   const [pendingPreleveurId, setPendingPreleveurId] = useState(null)
   const [preleveurChangeModalOpen, setPreleveurChangeModalOpen] = useState(false)
   const inputRefs = useRef({})
@@ -1501,7 +1204,7 @@ const QuickDeclarationForm = ({
     [availablePreleveurs, selectedPreleveurId]
   )
 
-  const shouldSelectPreleveur = declarantRole === 'COLLECTEUR'
+  const shouldSelectPreleveur = !correction && declarantRole === 'COLLECTEUR'
   const quickEnabledForCurrentDeclarant = isQuickDeclarationEnabledForCurrentDeclarant({
     declarantRole,
     quickDeclarationEnabled,
@@ -1518,6 +1221,11 @@ const QuickDeclarationForm = ({
     () => [...points].sort(comparePointsForEntry),
     [points]
   )
+  const seriesOrder = useMemo(() => entryPoints.map(point => ({
+    pointPrelevementId: getQuickDeclarationPointId(point),
+    exploitationId: point.exploitationId ?? point.effectiveExploitationId,
+    compteurId: point.compteurId
+  })), [entryPoints])
   const globalUsageOptions = useMemo(
     () => (context?.usageOptions?.length > 0 ? context.usageOptions : []),
     [context?.usageOptions]
@@ -1536,18 +1244,25 @@ const QuickDeclarationForm = ({
     [points]
   )
   const pointDisplayNames = useMemo(
-    () => buildPointDisplayNames(points, rows),
+    () => buildPointDisplayNames(points, rows, getPointId),
     [points, rows]
   )
+  const seriesLabels = useMemo(() => Object.fromEntries(entryPoints.map(point => {
+    if (point.correction) {
+      const series = point.exploitationId || point.effectiveExploitationId || point.pointPrelevementId
+      return [point.compteurId ? `${series}/${point.compteurId}` : series, getQuickEditorLabel(point)]
+    }
+    return [getPointId(point), withCountingCode(pointDisplayNames[getPointId(point)], point)]
+  })), [entryPoints, pointDisplayNames])
 
   useEffect(() => {
+    if (correction) return undefined
     let ignore = false
 
     const loadContext = async () => {
       setIsContextLoading(false)
       setContext(null)
       setContextError(null)
-      setSubmitResult(null)
       setActivePointId(null)
       setHoveredPointId(null)
 
@@ -1595,6 +1310,7 @@ const QuickDeclarationForm = ({
       ignore = true
     }
   }, [
+    correction,
     canCreateQuickDeclaration,
     quickEnabledForCurrentDeclarant,
     selectedPreleveurId,
@@ -1684,10 +1400,14 @@ const QuickDeclarationForm = ({
     })
   }, [updateRow])
 
-  const {entries, validationErrors} = useMemo(() => {
+  const {entries, validationErrors, correctionDraft} = useMemo(() => {
+    if (correction) {
+      const fixedRows = entryPoints.map(point => ({...point, value: getRowState(rows, getPointId(point)).value}))
+      const draft = buildQuickEditorDraft(declaration, fixedRows, measurementType, {readingDate, periodStartDate, periodEndDate}, maxReadingDate)
+      return {entries: draft.payload?.entries ?? [], validationErrors: draft.errors, correctionDraft: draft}
+    }
     const nextEntries = []
-    const nextValidationErrors = []
-    const isIndexMeasurement = isIndexMeasurementType(measurementType)
+    const nextValidationErrors = getQuickDateErrors(measurementType, {periodEndDate, periodStartDate, readingDate}, maxReadingDate)
     const valueValidationLabel = getMeasurementValueValidationLabel(measurementType)
 
     for (const point of entryPoints) {
@@ -1713,26 +1433,18 @@ const QuickDeclarationForm = ({
           nextEntries.push({
             pointPrelevementId: getQuickDeclarationPointId(point),
             ...(point.exploitationId ? {exploitationId: point.exploitationId} : {}),
-            ...(isIndexMeasurement ? {index: numericValue} : {value: numericValue}),
+            value: numericValue,
             usageId: row.usageId
           })
         }
       }
     }
 
-    nextValidationErrors.push(...getMeasurementDateValidationErrors({
-      maxReadingDate,
-      measurementType,
-      periodEndDate,
-      periodStartDate,
-      readingDate
-    }))
-
     return {
       entries: nextEntries,
       validationErrors: nextValidationErrors
     }
-  }, [entryPoints, maxReadingDate, measurementType, periodEndDate, periodStartDate, readingDate, rows])
+  }, [correction, declaration, entryPoints, maxReadingDate, measurementType, periodEndDate, periodStartDate, readingDate, rows])
 
   const hasAnyValue = useMemo(
     () => Object.values(rows).some(row => (row.value ?? row.index ?? '') !== ''),
@@ -1751,8 +1463,8 @@ const QuickDeclarationForm = ({
   ), [comment, hasAnyValue, isUsageNameSaving, maxReadingDate, measurementType, periodEndDate, periodStartDate, readingDate])
 
   useEffect(() => {
-    onDirtyChange?.(hasUnsavedQuickDeclarationData)
-  }, [hasUnsavedQuickDeclarationData, onDirtyChange])
+    onDirtyChange?.(correctionDraft?.changed ?? hasUnsavedQuickDeclarationData)
+  }, [correctionDraft?.changed, hasUnsavedQuickDeclarationData, onDirtyChange])
 
   const applyPreleveurChange = useCallback(nextPreleveurId => {
     setSelectedPreleveurId(nextPreleveurId)
@@ -1788,109 +1500,61 @@ const QuickDeclarationForm = ({
     context,
     entries,
     isContextLoading,
-    isSubmitting,
     isUsageNameSaving,
     validationErrors
   })
-  const submitButtonLabel = getSubmitButtonLabel(isSubmitting, entries.length, measurementType)
-  const submitSignature = useMemo(() => getQuickDeclarationSubmitSignature({
+  const submitButtonLabel = correction ? 'Vérifier les modifications' : getSubmitButtonLabel(entries.length, measurementType)
+  const creationPayload = useMemo(() => !correction && canSubmit ? {
     declarantUserId: targetDeclarantUserId,
-    entries,
     measurementType,
-    periodEndDate,
-    periodStartDate,
-    readingDate
-  }), [entries, measurementType, periodEndDate, periodStartDate, readingDate, targetDeclarantUserId])
-  const activeOverwriteWarning = overwriteWarning?.signature === submitSignature
-    ? overwriteWarning
-    : null
-
-  const submit = useCallback(async () => {
-    setIsSubmitting(true)
-    setSubmitResult(null)
-
-    try {
-      if (!canSubmit) {
-        throw new Error(validationErrors[0] || 'Saisie incomplète.')
-      }
-
-      const datePayload = isIndexMeasurementType(measurementType)
-        ? {readingDate}
-        : {periodStartDate, periodEndDate}
-
-      if (!isIndexMeasurementType(measurementType) && activeOverwriteWarning?.confirmed !== true) {
-        const previewResult = await previewQuickDeclarationConflictsAction({
-          declarantUserId: targetDeclarantUserId,
-          measurementType,
-          ...datePayload,
-          comment,
-          entries
-        })
-
-        if (!previewResult?.success || previewResult.data?.success !== true) {
-          throw new Error(previewResult?.error || previewResult?.data?.message || 'Impossible de vérifier les écrasements.')
-        }
-
-        const conflicts = previewResult.data?.data?.conflicts ?? []
-
-        if (conflicts.length > 0) {
-          setOverwriteWarning({
-            signature: submitSignature,
-            conflicts,
-            needsConfirmation: true,
-            confirmed: true
-          })
-          return
-        }
-      }
-
-      const result = await createQuickDeclarationAction({
-        declarantUserId: targetDeclarantUserId,
-        measurementType,
-        ...datePayload,
-        comment,
-        entries
-      })
-
-      if (!result?.success || !result.data?.success) {
-        throw new Error(result?.error || result?.data?.message || 'Erreur lors de la création de la déclaration.')
-      }
-
-      setOverwriteWarning(null)
-      setSubmitResult({status: 'success', message: 'Déclaration créée avec succès.'})
-      onSubmitted?.()
-      window.location.href = getMyDeclarationSubmissionSuccessURL(result.data.data)
-    } catch (error) {
-      console.error(error)
-      setSubmitResult({
-        status: 'error',
-        message: error?.message || 'Erreur lors de la soumission.'
-      })
-    } finally {
-      setIsSubmitting(false)
-    }
-  }, [
-    canSubmit,
+    ...getQuickMeasurementDates(measurementType, {readingDate, periodStartDate, periodEndDate}),
     comment,
-    entries,
-    activeOverwriteWarning,
-    measurementType,
-    periodEndDate,
-    periodStartDate,
-    readingDate,
-    onSubmitted,
-    submitSignature,
-    targetDeclarantUserId,
-    validationErrors
-  ])
+    formExploitationIds: getQuickFormExploitationIds(entryPoints),
+    entries
+  } : null, [correction, canSubmit, comment, entries, entryPoints, measurementType, periodEndDate, periodStartDate, readingDate, targetDeclarantUserId])
+  const payload = correction ? correctionDraft.payload : creationPayload
+  const changedEntryIds = useMemo(() => correctionDraft && new Set(correctionDraft.reviewEntries.map(entry => entry.id)), [correctionDraft])
+  const isConverting = correction && measurementType !== declaration.measurementType
+  const needsCommonDate = correction?.initial.requiresDateSelection && !isConverting && hasAnyValue
+    && (measurementType === 'INDEX' ? !readingDate : !periodStartDate || !periodEndDate)
+  let dateHint
+  if (needsCommonDate) {
+    dateHint = measurementType === 'INDEX'
+      ? 'Les relevés initiaux ont des dates différentes. Choisissez la date commune à tous les points.'
+      : 'Les volumes initiaux couvrent des périodes différentes. Choisissez la période commune à tous les points.'
+  }
+
+  const changeMeasurementType = nextType => {
+    if (measurementType === nextType) return
+    setRows(previous => Object.fromEntries(Object.entries(previous).map(([id, row]) => [
+      id, switchQuickRowValue(row, measurementType, nextType)
+    ])))
+    setMeasurementType(nextType)
+  }
+
+  const showSubmittedDeclaration = saved => {
+    if (correction) {
+      const url = new URL(returnHref, window.location.origin)
+      url.searchParams.set('updated', '1')
+      window.location.assign(url.toString())
+      return
+    }
+    onSubmitted?.()
+    window.location.assign(getMyDeclarationSubmissionSuccessURL(saved))
+  }
+
+  if (declaration?.entries.length === 0) return <p>Cette déclaration ne contient plus de mesure active.</p>
 
   return (
     <div className='fr-mt-1w fr-mb-2w'>
-      <div className='grid grid-cols-1 gap-x-3 gap-y-3 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.72fr)] xl:items-start xl:gap-y-0'>
-        <div className='contents xl:col-start-1 xl:row-start-1 xl:block xl:min-w-0'>
-          <div className='order-1'>
+      <QuickDeclarationLayout
+        toolbar={(
+          <>
             <QuickDeclarationToolbar
               availablePreleveurs={availablePreleveurs}
+              inputsDisabled={inputsDisabled}
+              disableDates={inputsDisabled || (Boolean(correction) && !hasAnyValue)}
+              dateHint={dateHint}
               isUsageNameSaving={isUsageNameSaving}
               maxReadingDate={maxReadingDate}
               measurementType={measurementType}
@@ -1898,7 +1562,7 @@ const QuickDeclarationForm = ({
               periodStartDate={periodStartDate}
               readingDate={readingDate}
               selectedPreleveurId={selectedPreleveurId}
-              setMeasurementType={setMeasurementType}
+              setMeasurementType={changeMeasurementType}
               setPeriodEndDate={setPeriodEndDate}
               setPeriodStartDate={setPeriodStartDate}
               setReadingDate={setReadingDate}
@@ -1906,6 +1570,10 @@ const QuickDeclarationForm = ({
               onPreleveurChange={handlePreleveurChange}
             />
 
+            {isConverting && (
+              <Alert className='fr-mb-2w' severity='info' title='Changement de type pour toute la déclaration'
+                description='Les chiffres sont repris pour chaque point. Vérifiez les valeurs et choisissez la date ou la période commune.' />
+            )}
             <QuickDeclarationStatusAlerts
               context={context}
               contextError={contextError}
@@ -1915,57 +1583,71 @@ const QuickDeclarationForm = ({
               selectedPreleveurId={selectedPreleveurId}
               shouldSelectPreleveur={shouldSelectPreleveur}
             />
-          </div>
-
-          <section className='order-3 min-w-0'>
-            <QuickDeclarationEntriesPanel
-              activePointId={activePointId}
-              canSubmit={canSubmit}
-              comment={comment}
-              context={context}
-              entries={entries}
-              entryPoints={entryPoints}
-              focusNextPoint={focusNextPoint}
-              focusPoint={focusPoint}
-              globalUsageOptions={globalUsageOptions}
-              handleValueChange={handleValueChange}
-              hasAnyValue={hasAnyValue}
-              hoveredPointId={hoveredPointId}
-              inputRefs={inputRefs}
-              measurementType={measurementType}
-              overwriteWarning={activeOverwriteWarning}
-              pointsCount={pointsCount}
-              readingDate={readingDate}
-              rows={rows}
-              setActivePointId={setActivePointId}
-              setComment={setComment}
-              setHoveredPointId={setHoveredPointId}
-              submit={submit}
-              submitButtonLabel={submitButtonLabel}
-              submitResult={submitResult}
-              updateRow={updateRow}
-              validationErrors={validationErrors}
-              onUsageNameSaved={handleUsageNameSaved}
-              onUsageNameSavingChange={handleUsageNameSavingChange}
-            />
-          </section>
-        </div>
-
-        <QuickDeclarationMapPanel
+          </>
+        )}
+        map={(
+          <DeclarationMapPanel
+            isCorrection={Boolean(correction)}
+            activePointId={activePointId}
+            context={context}
+            declaredPointIds={declaredPointIds}
+            declarantName={contactDeclarantName}
+            entryPoints={entryPoints}
+            focusRequestId={focusRequestId}
+            focusPoint={focusPoint}
+            hoveredPointId={hoveredPointId}
+            pointDisplayNames={pointDisplayNames}
+            pointsCount={pointsCount}
+            selectedPointIds={selectedPointIds}
+            setHoveredPointId={setHoveredPointId}
+          />
+        )}
+      >
+        <QuickDeclarationEntriesPanel
           activePointId={activePointId}
+          comment={comment}
+          changedEntryIds={changedEntryIds}
+          isCorrection={Boolean(correction)}
+          inputsDisabled={inputsDisabled}
           context={context}
-          declaredPointIds={declaredPointIds}
-          declarantName={contactDeclarantName}
           entryPoints={entryPoints}
-          focusRequestId={focusRequestId}
+          focusNextPoint={focusNextPoint}
           focusPoint={focusPoint}
+          globalUsageOptions={globalUsageOptions}
+          handleValueChange={handleValueChange}
+          hasAnyValue={hasAnyValue}
           hoveredPointId={hoveredPointId}
-          pointDisplayNames={pointDisplayNames}
+          inputRefs={inputRefs}
+          measurementType={measurementType}
           pointsCount={pointsCount}
-          selectedPointIds={selectedPointIds}
+          rows={rows}
+          setActivePointId={setActivePointId}
+          setComment={setComment}
           setHoveredPointId={setHoveredPointId}
+          review={(
+            <QuickDeclarationReview
+              declarationId={declaration?.id}
+              originalDates={correction ? {type: declaration.measurementType, ...getQuickMeasurementDates(declaration.measurementType, correction.initial.dates)} : null}
+              payload={payload}
+              seriesLabels={seriesLabels}
+              seriesOrder={seriesOrder}
+              submitLabel={submitButtonLabel}
+              reviewEntries={correctionDraft?.reviewEntries ?? entries.map(entry => ({
+                pointPrelevementId: entry.pointPrelevementId,
+                exploitationId: entry.exploitationId,
+                before: null,
+                after: {type: measurementType, value: entry.value, ...getQuickMeasurementDates(measurementType, {readingDate, periodStartDate, periodEndDate})}
+              }))}
+              onSaved={showSubmittedDeclaration}
+            />
+          )}
+          updateRow={updateRow}
+          validationErrors={validationErrors}
+          onUsageNameSaved={handleUsageNameSaved}
+          onUsageNameSavingChange={handleUsageNameSavingChange}
         />
-      </div>
+        {correction && <a className='fr-btn fr-btn--secondary fr-mt-1w' href={returnHref}>Annuler</a>}
+      </QuickDeclarationLayout>
 
       <UnsavedPreleveurChangeModal
         open={preleveurChangeModalOpen}

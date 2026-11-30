@@ -50,6 +50,15 @@ test('la carte refuse un périmètre inconnu', t => {
   })
 })
 
+test('la sélection simple est identifiée même lorsque deux types de zone partagent un code', t => {
+  const selection = {zoneId: '22222222-2222-4222-8222-222222222222', zoneCodes: ['DROPT']}
+  t.is(buildDashboardTerritorySearch(selection), `?zoneId=${selection.zoneId}`)
+  t.is(buildDashboardMapSearch({scope: 'territory', ...selection}), `?scope=territory&zoneId=${selection.zoneId}`)
+  t.is(buildDashboardWaterResourceSearch({...selection, period: 'week'}), `?zoneId=${selection.zoneId}&period=week`)
+  t.is(buildDashboardMapSearch({scope: 'activity', ...selection}), '?scope=activity')
+  t.is(buildDashboardWaterResourceSearch({scope: 'activity', ...selection}), '?scope=activity')
+})
+
 test('le tableau de bord peut demander l’origine par défaut ou explicite sans changer la section historique', t => {
   for (const origin of ['auto', 'COURS_EAU', 'NON_RENSEIGNEE']) {
     const query = new URLSearchParams(buildDashboardTerritorySearch({origin, flowType: 'PRELEVEMENT', sections: ['volumesByUsage']}))
