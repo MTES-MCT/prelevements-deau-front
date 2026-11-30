@@ -20,6 +20,15 @@ function fixture() {
   }
 }
 
+test('the browser runner image matches the browser revisions expected by the lockfile', async () => {
+  const read = file => readFile(new URL(`../../${file}`, import.meta.url), 'utf8')
+  const lock = JSON.parse(await read('package-lock.json'))
+  const workflow = await read('.github/workflows/quality.yml')
+  const image = workflow.match(/^    container: &playwright_image mcr\.microsoft\.com\/playwright:v([\d.]+)-noble@sha256:[a-f0-9]{64}$/m)
+  assert.equal(image?.[1], lock.packages['node_modules/playwright-core'].version)
+  assert.match(workflow, /^  spreadsheet:\n(?:    [^\n]+\n)*?    container: \*playwright_image$/m)
+})
+
 test('all projects and shards have exact single coverage at the reviewed SHA/run/attempt', () => {
   const {inventory, reports} = fixture()
   assert.deepEqual(verifyCoverage(inventory, reports, env), {tests: 5, projects: 4, parts: 5})
