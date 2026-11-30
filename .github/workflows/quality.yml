@@ -122,8 +122,8 @@ jobs:
     name: Browser shard ${{ matrix.shard }}/4
     needs: build
     runs-on: ubuntu-24.04
-    # Installing WebKit system libraries can take 20 minutes on hosted runners.
-    timeout-minutes: 45
+    container: &playwright_image mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -147,12 +147,6 @@ jobs:
         run: node .github/scripts/browser-ci.mjs verify-build .artifacts/browser-build
       - name: Restore the same synthetic build
         run: tar -xzf .artifacts/browser-build/browser-build.tar.gz
-      - name: Use the official Ubuntu archive for browser dependencies
-        run: |
-          grep -qE '^https://archive[.]ubuntu[.]com/ubuntu/([[:space:]]|$)' /etc/apt/apt-mirrors.txt
-          sudo sed -i '\|^https\?://azure\.archive\.ubuntu\.com/ubuntu/|d' /etc/apt/apt-mirrors.txt
-      - name: Install browser engines
-        run: npx --no-install playwright install --with-deps chromium webkit
       - name: Browser regression tests (synthetic API only)
         env:
           BROWSER_CI_PART: shard-${{ matrix.shard }}
@@ -172,6 +166,7 @@ jobs:
     name: Large spreadsheet regression
     needs: [build, browser]
     runs-on: ubuntu-24.04
+    container: *playwright_image
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,12 +187,6 @@ jobs:
         run: node .github/scripts/browser-ci.mjs verify-build .artifacts/browser-build
       - name: Restore the same synthetic build
         run: tar -xzf .artifacts/browser-build/browser-build.tar.gz
-      - name: Use the official Ubuntu archive for browser dependencies
-        run: |
-          grep -qE '^https://archive[.]ubuntu[.]com/ubuntu/([[:space:]]|$)' /etc/apt/apt-mirrors.txt
-          sudo sed -i '\|^https\?://azure\.archive\.ubuntu\.com/ubuntu/|d' /etc/apt/apt-mirrors.txt
-      - name: Install the spreadsheet browser
-        run: npx --no-install playwright install --with-deps chromium
       - name: Test the complete 500000-cell export after all browser shards
         env:
           BROWSER_CI_PART: spreadsheet
