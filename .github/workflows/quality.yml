@@ -74,6 +74,20 @@ jobs:
       - name: Use locked npm version
         run: npm install --global "$(node -p 'require("./package.json").packageManager')" --ignore-scripts --no-audit --no-fund
       - run: npm ci
+      - name: Compare the national point origins with the API catalogue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_REF: ${{ github.head_ref || github.ref_name }}
+          API_BASE_REF: ${{ github.base_ref || github.ref_name }}
+        run: |
+          catalogue='repos/MTES-MCT/prelevements-deau-api/contents/lib/constants/point-origins.json'
+          fetch_catalogue() {
+            gh api --method GET "$catalogue" -f "ref=$1" -H 'Accept: application/vnd.github.raw+json'
+          }
+          if ! fetch_catalogue "$API_REF" > "$RUNNER_TEMP/point-origins.json"; then
+            fetch_catalogue "$API_BASE_REF" > "$RUNNER_TEMP/point-origins.json"
+          fi
+          cmp src/lib/point-origins.json "$RUNNER_TEMP/point-origins.json"
       - run: npm run lint
       - run: npm test
       - name: Cache synthetic Next compilation only

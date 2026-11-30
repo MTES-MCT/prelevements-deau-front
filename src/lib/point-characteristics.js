@@ -1,3 +1,5 @@
+import originLabels from './point-origins.json' with {type: 'json'}
+
 export const POINT_KINDS = Object.freeze({
   PHYSIQUE: 'PHYSIQUE',
   FICTIF: 'FICTIF'
@@ -13,18 +15,20 @@ export const pointKindOptions = Object.entries(pointKindLabels).map(([value, lab
   label
 }))
 
-export const pointOriginLabels = Object.freeze({
-  NAPPE: 'Nappe',
-  NAPPE_ACCOMPAGNEMENT: 'Nappe d’accompagnement',
-  COURS_EAU: 'Cours d’eau',
-  SOURCE: 'Source',
-  PLAN_EAU: 'Plan d’eau'
-})
+export const pointOriginLabels = Object.freeze(originLabels)
 
-export const pointOriginOptions = Object.entries(pointOriginLabels).map(([value, label]) => ({
-  value,
-  label
-}))
+const historicalOrigins = new Set(['NAPPE', 'NAPPE_ACCOMPAGNEMENT'])
+const nationalOriginOptions = Object.entries(pointOriginLabels)
+  .filter(([value]) => !historicalOrigins.has(value))
+  .map(([value, label]) => ({value, label}))
+
+export function getPointOriginOptions(currentOrigin) {
+  if (historicalOrigins.has(currentOrigin)) {
+    return [...nationalOriginOptions, {value: currentOrigin, label: pointOriginLabels[currentOrigin]}]
+  }
+
+  return nationalOriginOptions
+}
 
 export const pointWithdrawalTypeLabels = Object.freeze({
   LITTORAL: 'Littoral',
