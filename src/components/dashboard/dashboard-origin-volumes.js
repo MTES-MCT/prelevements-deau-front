@@ -7,9 +7,10 @@ import {useNearViewport} from '@/components/ui/deferred-render.js'
 import DashboardVolumesChart from '@/components/dashboard/dashboard-volumes-chart.js'
 import {getOriginChartWindow, getYearDates} from '@/lib/dashboard-origin-volumes.js'
 
+const ChartLoading = () => <p className='fr-mb-0' role='status'>Chargement du graphique…</p>
 const ChartWithRangeSlider = dynamic(
   () => import('@/components/PrelevementsSeriesExplorer/chart-with-range-slider.js'),
-  {ssr: false, loading: () => <p role='status'>Chargement du graphique…</p>}
+  {ssr: false, loading: ChartLoading}
 )
 const THUMB_LABELS = ['Début de la période', 'Fin de la période']
 const VOLUME_CHART_PROPS = {
@@ -74,21 +75,25 @@ function OriginComparison({origins, byOrigin, year, showChart}) {
                   ? 'Volumes mensuels. Le détail journalier est indisponible pour au moins une origine cochée sur cette période. Les valeurs couvrent chaque mois entier.'
                   : 'Volumes mensuels. Resserrez la période à 31 jours ou moins pour consulter le détail journalier disponible.'}
               </p>
-              {showChart ? (
-                <ChartWithRangeSlider
-                  showRangeSlider
-                  allDates={dates}
-                  frequency={view.daily ? '1 day' : '1 month'}
-                  locale='fr-FR'
-                  rangeIndices={range}
-                  rangeLabel='Période affichée'
-                  series={view.series.some(item => item.data.some(point => point.y != null)) ? view.series : []}
-                  sliderMarks={[]}
-                  sliderThumbLabels={THUMB_LABELS}
-                  timeSeriesChartProps={VOLUME_CHART_PROPS}
-                  onRangeChange={changeRange}
-                />
-              ) : <div className='min-h-[430px]' role='status'>Chargement du graphique…</div>}
+              {/* Keep the table control below both the 360 px plot and its range controls
+                  while the renderer is downloading or initializing. */}
+              <div className='min-h-[calc(360px+10rem)] md:min-h-[calc(360px+8rem)]'>
+                {showChart ? (
+                  <ChartWithRangeSlider
+                    showRangeSlider
+                    allDates={dates}
+                    frequency={view.daily ? '1 day' : '1 month'}
+                    locale='fr-FR'
+                    rangeIndices={range}
+                    rangeLabel='Période affichée'
+                    series={view.series.some(item => item.data.some(point => point.y != null)) ? view.series : []}
+                    sliderMarks={[]}
+                    sliderThumbLabels={THUMB_LABELS}
+                    timeSeriesChartProps={VOLUME_CHART_PROPS}
+                    onRangeChange={changeRange}
+                  />
+                ) : <ChartLoading />}
+              </div>
               {undated.length > 0 && (
                 <div className='fr-text--sm'>
                   <p className='fr-mb-1v'>Volumes de l’année sans détail mensuel, hors courbes</p>

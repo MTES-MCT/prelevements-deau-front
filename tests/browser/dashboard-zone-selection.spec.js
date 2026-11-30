@@ -68,15 +68,20 @@ async function openDashboard(page, context, role, {stations = false, holdCampaig
   return {trigger, requests, control}
 }
 
-test('les points sont demandés pendant le téléchargement du moteur de carte', async ({page, context}) => {
+function getDynamicChunk(moduleKey) {
   const build = new URL('../../.next/', import.meta.url)
   const manifest = JSON.parse(readFileSync(new URL('react-loadable-manifest.json', build), 'utf8'))
-  const renderer = manifest['components/dashboard/dashboard-points-map-loader.js -> @/components/dashboard/dashboard-points-map.js']
+  const renderer = manifest[moduleKey]
   const chunk = renderer.files.find(file => file.endsWith('.js') && readFileSync(new URL(file, build), 'utf8').includes(renderer.id + ':'))
   expect(chunk).toBeTruthy()
+  return '**/_next/' + chunk
+}
+
+test('les points sont demandés pendant le téléchargement du moteur de carte', async ({page, context}) => {
+  const chunk = getDynamicChunk('components/dashboard/dashboard-points-map-loader.js -> @/components/dashboard/dashboard-points-map.js')
   const waiting = Promise.withResolvers()
   const release = Promise.withResolvers()
-  await page.route('**/_next/' + chunk, async route => {
+  await page.route(chunk, async route => {
     waiting.resolve()
     await release.promise
     await route.fallback()
@@ -567,6 +572,40 @@ test('un ancien lien agent conserve ses filtres statistiques et rouvre le mandat
   await page.reload()
   await expect(trigger.getByText('Gironde', {exact: true})).toBeVisible()
   await expect(page.locator('#withdrawn-year')).toHaveValue('2025')
+})
+
+test('le bouton du tableau de données reste en place pendant le chargement de la courbe', async ({page, context}) => {
+  const chunk = getDynamicChunk('components/dashboard/dashboard-origin-volumes.js -> @/components/PrelevementsSeriesExplorer/chart-with-range-slider.js')
+  const downloading = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  await page.route(chunk, async route => {
+    downloading.resolve()
+    await release.promise
+    await route.fallback()
+  })
+  const comparison = page.getByRole('region', {name: 'Évolution des volumes par origine'})
+  const toggle = comparison.getByText('Afficher le tableau de données', {exact: true})
+  const table = comparison.getByRole('table', {name: 'Volumes par origine'})
+  const offset = () => toggle.evaluate(element => element.getBoundingClientRect().top - element.closest('section').getBoundingClientRect().top)
+  let initialOffset
+  try {
+    await openDashboard(page, context, 'INSTRUCTOR', {origins: true})
+    await toggle.waitFor({state: 'attached'})
+    await page.evaluate(() => document.fonts.ready)
+    initialOffset = await offset()
+    await toggle.scrollIntoViewIfNeeded()
+    await downloading.promise
+    expect(Math.abs(await offset() - initialOffset)).toBeLessThanOrEqual(2)
+    await toggle.click()
+    await expect(table).toContainText('100')
+  } finally {
+    release.resolve()
+  }
+  await expect(comparison.getByRole('figure').locator('.MuiLineChart-mark').first()).toBeVisible()
+  expect(Math.abs(await offset() - initialOffset)).toBeLessThanOrEqual(2)
+  await expect(table).toBeVisible()
+  await toggle.click()
+  await expect(table).toBeHidden()
 })
 
 for (const role of ['INSTRUCTOR', 'DECLARANT']) {
