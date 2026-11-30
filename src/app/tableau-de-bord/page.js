@@ -66,6 +66,8 @@ const Page = async ({searchParams}) => {
   const isDeclarant = role === 'DECLARANT'
   const initialFilters = {
     includePoints: false,
+    origin: getSearchParamValue(resolvedSearchParams?.origin) || 'auto',
+    flowType: getSearchParamValue(resolvedSearchParams?.flowType) === 'REJET' ? 'REJET' : 'PRELEVEMENT',
     period: requestedPeriod,
     periodType: requestedPeriodType,
     waterBodyType: requestedWaterBodyType,

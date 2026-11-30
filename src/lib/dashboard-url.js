@@ -1,4 +1,4 @@
-const FILTER_KEYS = ['zoneId', 'zones', 'periodType', 'period', 'year', 'waterBodyTypes', 'waterBodyType']
+const FILTER_KEYS = ['zoneId', 'zones', 'periodType', 'period', 'year', 'origin', 'flowType', 'waterBodyTypes', 'waterBodyType']
 
 export function readLegacyDashboardHash(location) {
   if (!location.hash.startsWith('#dashboard?')) return null
@@ -9,14 +9,16 @@ export function readLegacyDashboardHash(location) {
   return FILTER_KEYS.some(key => hash.has(key)) ? location.hash : null
 }
 
-export function buildDashboardLocation(location, {period, periodType, waterBodyTypes, year, zoneCodes}) {
+export function buildDashboardLocation(location, {period, periodType, origin, flowType, waterBodyTypes, year, zoneCodes}) {
   const query = new URLSearchParams(location.search)
   for (const key of FILTER_KEYS) query.delete(key)
   if (zoneCodes?.length) query.set('zones', zoneCodes.join(','))
   if (periodType) query.set('periodType', periodType)
   if (period) query.set('period', period)
   if (year) query.set('year', String(year))
-  if (Array.isArray(waterBodyTypes)) query.set('waterBodyTypes', waterBodyTypes.length ? waterBodyTypes.join(',') : '__none__')
+  if (origin) query.set('origin', origin)
+  if (flowType) query.set('flowType', flowType)
+  if (!origin && Array.isArray(waterBodyTypes)) query.set('waterBodyTypes', waterBodyTypes.length ? waterBodyTypes.join(',') : '__none__')
   let hash = location.hash
   if (hash.startsWith('#dashboard?')) {
     const parameters = new URLSearchParams(hash.slice('#dashboard?'.length))

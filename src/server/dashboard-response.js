@@ -1,6 +1,6 @@
 const headers = {'Cache-Control': 'private, no-store'}
 const queries = {
-  territory: ['zoneId', 'zones', 'period', 'periodType', 'year', 'waterBodyType', 'waterBodyTypes', 'sections'],
+  territory: ['zoneId', 'zones', 'period', 'periodType', 'year', 'origin', 'flowType', 'waterBodyType', 'waterBodyTypes', 'sections'],
   map: ['scope', 'zoneId', 'zones'],
   'water-resources/piezometry': ['scope', 'zoneId', 'zones', 'period', 'includeIps'],
   'water-resources/flows': ['scope', 'zoneId', 'zones', 'period']

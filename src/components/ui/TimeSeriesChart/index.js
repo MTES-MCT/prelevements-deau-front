@@ -591,6 +591,7 @@ const TimeSeriesChart = ({
   maxPointsBeforeDecimation = MAX_POINTS_BEFORE_DECIMATION,
   frequency = null,
   tooltipFrequency = frequency,
+  timelineFrequency = frequency,
   timelineRange = null,
   includeZero = true,
   reverseYAxis = false,
@@ -660,7 +661,7 @@ const TimeSeriesChart = ({
     enableDecimation,
     decimationTarget,
     maxPointsBeforeDecimation,
-    timelineFrequency: frequency,
+    timelineFrequency,
     timelineRange,
     includeZero,
     reverseYAxis,
@@ -668,7 +669,7 @@ const TimeSeriesChart = ({
     yAxisMin,
     yAxisMax,
     visibilityModel: visibility
-  }), [enableThresholds, enableDecimation, decimationTarget, maxPointsBeforeDecimation, frequency, timelineRange, includeZero, reverseYAxis, visibility, yAxisLabel, yAxisMin, yAxisMax])
+  }), [enableThresholds, enableDecimation, decimationTarget, maxPointsBeforeDecimation, timelineFrequency, timelineRange, includeZero, reverseYAxis, visibility, yAxisLabel, yAxisMin, yAxisMax])
 
   const chartModel = useChartModel({
     series,

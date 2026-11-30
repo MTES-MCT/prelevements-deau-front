@@ -31,6 +31,7 @@ const DEFAULT_MIN_CHART_HEIGHT = 360
  * @param {boolean} props.showRangeSlider - Toggle for the range slider visibility
  * @param {Array<Date>} props.allDates - Complete array of dates for the slider
  * @param {[number, number]} props.rangeIndices - Current range boundaries
+ * @param {Array<string>} [props.sliderThumbLabels] - Accessible names for the start and end thumbs
  * @param {Array<Object>} props.sliderMarks - Slider marks configuration
  * @param {string} props.rangeLabel - Label displayed above the slider
  * @param {Function} props.onRangeChange - Slider change handler, receives same args as MUI `Slider` onChange
@@ -49,6 +50,7 @@ const ChartWithRangeSlider = ({
   allDates,
   rangeIndices,
   sliderMarks,
+  sliderThumbLabels,
   rangeLabel,
   onRangeChange,
   onRangeChangeCommitted,
@@ -170,6 +172,7 @@ const ChartWithRangeSlider = ({
           </Box>
           <Slider
             disableSwap
+            getAriaLabel={sliderThumbLabels ? index => sliderThumbLabels[index] : undefined}
             getAriaValueText={(idx, thumbIndex) => formatSliderValue(resolveDisplayDate(idx, thumbIndex), frequency, locale)}
             marks={sliderMarks}
             max={allDates.length - 1}

@@ -41,3 +41,14 @@ test('le retour au territoire par défaut efface les deux formats de zone et pr�
   t.is(removeDashboardZoneFromLocation(url), '/tableau-de-bord?source=lien#dashboard?flowPeriod=month')
   t.is(removeDashboardZoneFromLocation(new URL('https://app.example.test/tableau-de-bord#ressources')), '/tableau-de-bord#ressources')
 })
+
+test('le nouveau filtre conserve année, flux et origine et retire le type de milieu antérieur', t => {
+  const location = new URL('https://app.example.test/tableau-de-bord?waterBodyType=SOUTERRAIN#ressources')
+  const result = new URL(buildDashboardLocation(location, {...filters, origin: 'NON_RENSEIGNEE', flowType: 'REJET'}), location)
+  t.is(result.searchParams.get('origin'), 'NON_RENSEIGNEE')
+  t.is(result.searchParams.get('flowType'), 'REJET')
+  t.is(result.searchParams.get('year'), '2025')
+  t.false(result.searchParams.has('waterBodyTypes'))
+  t.false(result.searchParams.has('waterBodyType'))
+  t.is(result.hash, '#ressources')
+})

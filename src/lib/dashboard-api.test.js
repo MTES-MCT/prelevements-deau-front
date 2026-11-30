@@ -58,3 +58,12 @@ test('la sélection simple est identifiée même lorsque deux types de zone part
   t.is(buildDashboardMapSearch({scope: 'activity', ...selection}), '?scope=activity')
   t.is(buildDashboardWaterResourceSearch({scope: 'activity', ...selection}), '?scope=activity')
 })
+
+test('le tableau de bord peut demander l’origine par défaut ou explicite sans changer la section historique', t => {
+  for (const origin of ['auto', 'COURS_EAU', 'NON_RENSEIGNEE']) {
+    const query = new URLSearchParams(buildDashboardTerritorySearch({origin, flowType: 'PRELEVEMENT', sections: ['volumesByUsage']}))
+    t.is(query.get('origin'), origin)
+    t.is(query.get('flowType'), 'PRELEVEMENT')
+    t.is(query.get('sections'), 'volumesByUsage')
+  }
+})
