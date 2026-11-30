@@ -33,12 +33,14 @@ export function getOriginChartWindow(origins, byOrigin, dates, range) {
   const series = origins.map(({code, label, color}) => {
     const source = sources.get(code)
     const values = new Map((source?.[daily ? 'days' : 'months'] ?? []).map(item => [item.date, item.volume]))
+    const readings = periods.map(date => values.get(dateKey(date)) ?? null)
     return {
       id: code, label, color, axis: 'left', precision: 3, minimumFractionDigits: 0,
-      data: periods.map(date => {
-        const y = values.get(dateKey(date)) ?? null
-        return {x: date, y, showMark: y !== null}
-      })
+      data: periods.map((date, index) => ({
+        x: date, y: readings[index],
+        // A line segment with a single reading has no stroke, including at zero.
+        showMark: readings[index] != null && readings[index - 1] == null && readings[index + 1] == null
+      }))
     }
   })
   return {series, periods, daily, monthlyFallback: shortPeriod && !daily}

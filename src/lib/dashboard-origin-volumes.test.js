@@ -40,3 +40,12 @@ test('le moindre intervalle grossier sélectionné conduit au mensuel et conserv
   t.true(getOriginChartWindow(origins, byOrigin, dates, [31, 32]).monthlyFallback)
   t.true(getOriginChartWindow(origins.concat({code: 'UNKNOWN'}), byOrigin, dates, [0, 4]).monthlyFallback)
 })
+
+test('une mesure isolée a un marqueur, y compris à zéro et entre deux périodes manquantes', t => {
+  const source = [{code: 'A', days: [], coarsePeriods: [], months: [1, 3, 5, 6, 7, 12].map(month => ({
+    date: `2024-${String(month).padStart(2, '0')}-01`, volume: month === 3 ? 0 : month
+  }))}]
+  const {series: [series]} = getOriginChartWindow(origins.slice(0, 1), source, dates, [0, 366])
+  t.deepEqual(series.data.filter(point => point.showMark).map(point => point.y), [1, 0, 12])
+  t.deepEqual(series.data.slice(3, 8).map(point => point.y), [null, 5, 6, 7, null])
+})

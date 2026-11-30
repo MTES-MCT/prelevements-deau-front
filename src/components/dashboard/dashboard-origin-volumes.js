@@ -13,7 +13,7 @@ const ChartWithRangeSlider = dynamic(
 const THUMB_LABELS = ['Début de la période', 'Fin de la période']
 const VOLUME_CHART_PROPS = {
   // The supplied grid contains every calendar month/day in the visible range.
-  timelineFrequency: null, showLegend: false, yAxisLabel: 'Volume (m³)', translations: {chartAriaLabel: 'Évolution des volumes par origine'}
+  timelineFrequency: null, enableThresholds: false, showLegend: false, yAxisLabel: 'Volume (m³)', translations: {chartAriaLabel: 'Évolution des volumes par origine'}
 }
 const volumeFormat = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 3})
 const monthFormat = new Intl.DateTimeFormat('fr-FR', {month: 'long', year: 'numeric'})
