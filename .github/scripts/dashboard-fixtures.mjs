@@ -1,4 +1,6 @@
 // Isolated synthetic dashboard API: no database or external requests.
+import {dashboardOriginFixture} from './dashboard-origin-fixture.mjs'
+
 const sessions = new Map()
 const zones = [
   {id: '00000000-0000-4000-8000-000000000033', code: 'DEP-33', type: 'DEPARTEMENT', name: 'Gironde'},
@@ -12,7 +14,7 @@ export function getDashboardFixtureRole(authorization = '') {
   return role?.toUpperCase() ?? null
 }
 
-function createDashboard(role, parameters, {noZones, onlyOne, collector, revokedZoneId}) {
+function createDashboard(role, parameters, {noZones, onlyOne, collector, revokedZoneId, origins}) {
   const multiZone = role === 'ADMIN'
   let accessible = multiZone ? zones.slice(0, 3) : role === 'DECLARANT' ? zones.slice(2) : zones
   if (revokedZoneId) accessible = accessible.filter(zone => zone.id !== revokedZoneId)
@@ -61,6 +63,10 @@ function createDashboard(role, parameters, {noZones, onlyOne, collector, revoked
       }}
     }
   }
+  if (origins && parameters.has('origin')) {
+    result.volumesByUsage = dashboardOriginFixture(parameters, selectedZoneCodes)
+  }
+
   const sections = parameters.get('sections')?.split(',')
   if (sections) {
     for (const section of ['metrics', 'registeredPrelevements', 'volumesByUsage']) {
@@ -91,6 +97,7 @@ export async function handleDashboardFixtureRequest(request, send) {
   const url = new URL(request.url, 'http://127.0.0.1:3431')
   const {pathname} = url
   const state = sessions.get(request.headers.authorization) ?? {requests: [], allRequests: [], stations: false, holdNext: false, release: null}
+  state.origins = request.headers.authorization.includes('-origin-fixture-')
   state.collector = request.headers.authorization.includes('dashboard-declarant-collector-')
   const declarantRole = role === 'DECLARANT' ? (state.collector ? 'COLLECTEUR' : 'PRELEVEUR') : null
   sessions.set(request.headers.authorization, state)
