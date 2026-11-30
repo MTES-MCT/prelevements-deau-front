@@ -1,4 +1,6 @@
 // Isolated synthetic dashboard API: no database or external requests.
+import {dashboardOriginFixture} from './dashboard-origin-fixture.mjs'
+
 const sessions = new Map()
 const zones = [
   {code: 'DEP-33', type: 'DEPARTEMENT', name: 'Gironde'},
@@ -7,11 +9,11 @@ const zones = [
 ]
 
 export function getDashboardFixtureRole(authorization = '') {
-  const role = /^Bearer browser-test-dashboard-(admin|declarant)-/.exec(authorization)?.[1]
+  const role = /^Bearer browser-test-dashboard-(admin|declarant|instructor)-/.exec(authorization)?.[1]
   return role?.toUpperCase() ?? null
 }
 
-function createDashboard(role, parameters) {
+function createDashboard(role, parameters, origins) {
   const requested = parameters.get('zones')?.split(',') ?? ['DEP-33']
   const selectedZoneCodes = zones.map(zone => zone.code).filter(code => requested.includes(code))
   const totalPoints = selectedZoneCodes.length * 10
@@ -23,7 +25,7 @@ function createDashboard(role, parameters) {
   const waterBodyTypes = parameters.get('waterBodyTypes')
 
   const result = {
-    scope: role === 'DECLARANT' ? 'DECLARANT' : 'ADMIN',
+    scope: role === 'INSTRUCTOR' ? 'TERRITORY' : role,
     zones,
     selectedZoneCodes,
     unknownZoneCodes: [],
@@ -52,6 +54,8 @@ function createDashboard(role, parameters) {
       }}
     }
   }
+  if (origins && parameters.has('origin')) result.volumesByUsage = dashboardOriginFixture(parameters, selectedZoneCodes)
+
   const sections = parameters.get('sections')?.split(',')
   if (sections) {
     for (const section of ['metrics', 'registeredPrelevements', 'volumesByUsage']) {
@@ -116,7 +120,7 @@ export async function handleDashboardFixtureRequest(request, send) {
       status = await pending.promise
       state.release = null
     }
-    send(status, status === 200 ? createDashboard(role, url.searchParams) : {message: 'Erreur synthétique de chargement du territoire'})
+    send(status, status === 200 ? createDashboard(role, url.searchParams, request.headers.authorization.includes('-origin-fixture-')) : {message: 'Erreur synthétique de chargement du territoire'})
   } else if (pathname === '/api/dashboard/map') {
     send(200, {points: [], capabilities: {}})
   } else if (pathname.startsWith('/api/dashboard/water-resources/')) {

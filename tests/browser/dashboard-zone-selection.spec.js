@@ -12,8 +12,8 @@ test.beforeEach(async ({page}) => {
     ? route.continue() : route.abort())
 })
 
-async function openDashboard(page, context, role, {stations = false, holdCampaign = false, holdStatistics = false, search = ''} = {}) {
-  const apiToken = `browser-test-dashboard-${role.toLowerCase()}-${randomUUID()}`
+async function openDashboard(page, context, role, {origins = false, stations = false, holdCampaign = false, holdStatistics = false, search = ''} = {}) {
+  const apiToken = `browser-test-dashboard-${role.toLowerCase()}-${origins ? 'origin-fixture-' : ''}${randomUUID()}`
   const id = '11111111-1111-4111-8111-111111111111'
   const cookie = await encode({
     secret: 'browser-tests-only-never-a-real-secret',
@@ -322,3 +322,57 @@ test('une URL query est restaurée dès la première lecture des indicateurs, le
   await expect(page.locator('#withdrawn-year')).toHaveValue('2025')
   await expect.poll(async () => (await requests()).length).toBe(6)
 })
+
+for (const role of ['INSTRUCTOR', 'DECLARANT']) {
+  test(`${role} compare les origines et distingue les prélèvements des rejets`, async ({page, context}) => {
+    const {trigger} = await openDashboard(page, context, role, {origins: true})
+    const origin = page.getByRole('combobox', {name: 'Origine du prélèvement', exact: true})
+    const year = page.getByRole('combobox', {name: 'Année', exact: true})
+    await expect(year).toHaveValue('2025')
+    await expect(origin).toHaveValue('COURS_EAU')
+    await expect(origin.getByRole('option', {name: 'Nappe', exact: true})).toHaveCount(1)
+    await expect(origin.getByRole('option', {name: 'Origine non renseignée'})).toHaveCount(1)
+
+    const group = page.getByRole('group', {name: 'Origines à afficher'})
+    const river = group.getByRole('checkbox', {name: 'Cours d’eau', exact: true})
+    const lake = group.getByRole('checkbox', {name: 'Plan d’eau', exact: true})
+    await expect(river).toBeChecked()
+    await expect(lake).toBeChecked()
+    await page.getByText('Afficher le tableau de données', {exact: true}).last().click()
+    const table = page.getByRole('table', {name: /Volumes par origine/i})
+    await expect(table).toContainText('100')
+    await expect(table).toContainText('80')
+    await expect(table.getByRole('columnheader', {name: /total/i})).toHaveCount(0)
+    await origin.selectOption('PLAN_EAU')
+    await expect(origin).toHaveValue('PLAN_EAU')
+    await expect(river).toBeChecked()
+    await page.getByRole('radio', {name: 'Rejets', exact: true}).click()
+    await expect(page.getByRole('heading', {name: 'Volumes rejetés par sous-usage'})).toBeVisible()
+    await page.getByText('Afficher le tableau de données', {exact: true}).last().click()
+    await expect(table).toContainText('25')
+    await page.getByRole('radio', {name: 'Prélèvements', exact: true}).click()
+    await expect(page.getByRole('heading', {name: 'Volumes prélevés par sous-usage'})).toBeVisible()
+    const end = page.getByRole('slider', {name: 'Fin de la période'})
+    await end.press('Home')
+    await expect(page.getByText(/Le détail journalier est indisponible/)).toBeVisible()
+    for (const checkbox of await group.getByRole('checkbox').all()) {
+      await checkbox.uncheck()
+    }
+    await expect(page.getByText('Sélectionnez au moins une origine du prélèvement.', {exact: true})).toBeVisible()
+    await river.check()
+    await expect(page.getByText('Volumes journaliers.', {exact: true})).toBeVisible()
+    await page.getByText('Afficher le tableau de données', {exact: true}).last().click()
+    await expect(table.getByRole('cell', {name: /^0(?:\s*m³)?$/})).toBeVisible()
+    await year.selectOption('2024')
+    await expect(year).toHaveValue('2024')
+    if (role === 'INSTRUCTOR') {
+      await trigger.click()
+      await page.getByRole('option', {name: /Lot-et-Garonne/}).click()
+      await page.getByRole('option', {name: /Gironde/}).click()
+      await page.getByRole('button', {name: 'Appliquer', exact: true}).click()
+      await expect(trigger).toContainText('Lot-et-Garonne')
+      await expect(origin).toHaveValue('DRAIN')
+      await expect(origin.getByRole('option', {name: 'Plan d’eau'})).toHaveCount(0)
+    }
+  })
+}
