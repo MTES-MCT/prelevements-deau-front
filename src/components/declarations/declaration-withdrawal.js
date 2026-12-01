@@ -3,6 +3,7 @@
 import {useId, useMemo, useRef, useState} from 'react'
 import {useRouter} from 'next/navigation'
 import {Button} from '@codegouvfr/react-dsfr/Button'
+import {useModalTriggerReady} from '@/hook/use-modal-trigger-ready.js'
 import {createModal} from '@codegouvfr/react-dsfr/Modal'
 import {DeclarationReviewDialog, DeclarationReviewSeries} from './quick-declaration-review.js'
 import {formatReviewPeriod, formatReviewVolume} from '@/lib/quick-declaration-review.js'
@@ -31,6 +32,7 @@ function WithdrawalImpact({preview}) {
 export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
   const id = useId().replaceAll(':', '')
   const modal = useMemo(() => createModal({id: `withdraw-declaration-${id}`, isOpenedByDefault: false}), [id])
+  const ready = useModalTriggerReady(modal)
   const router = useRouter()
   const [preview, setPreview] = useState(null)
   const [checking, setChecking] = useState(false)
@@ -85,7 +87,7 @@ export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
   }
 
   return <>
-    <Button size='small' priority='tertiary' iconId='fr-icon-delete-line' nativeButtonProps={modal.buttonProps} onClick={() => check()}>
+    <Button disabled={!ready} size='small' priority='tertiary' iconId='fr-icon-delete-line' nativeButtonProps={modal.buttonProps} onClick={() => check()}>
       Supprimer ma déclaration
     </Button>
     <DeclarationReviewDialog modal={modal} action='delete' onConfirm={remove} pending={pending}
