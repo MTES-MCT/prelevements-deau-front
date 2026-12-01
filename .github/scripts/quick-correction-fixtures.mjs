@@ -1,4 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto'
+import {getFixtureImpersonation} from './impersonation-fixture.mjs'
 
 export const ids = {
   declaration: '26000000-0000-4000-8000-000000000001',
@@ -30,6 +31,8 @@ export async function handleQuickCorrectionFixture(request, send) {
   const role = authorization.includes('-ADMIN-') ? 'ADMIN' : authorization.includes('-INSTRUCTOR-') ? 'INSTRUCTOR' : 'DECLARANT'
   const declarantRole = authorization.includes('-collector-') ? 'COLLECTEUR' : 'PRELEVEUR'
   const isFile = authorization.includes('-file-')
+  const isCampaign = authorization.includes('-campaign-')
+  const isTelemetry = authorization.includes('-telemetry-')
   const multipoint = authorization.includes('-multi-')
   const mixedDates = authorization.includes('-legacy-')
   const formEntries = multipoint ? [countings[0], {...countings[1], pointPrelevementId: ids.secondPoint, pointName: 'Puits du Moulin'}] : authorization.includes('-fixed-') ? countings : [countings[0]]
@@ -40,11 +43,18 @@ export async function handleQuickCorrectionFixture(request, send) {
   const respond = (status, value) => {send(status, value); return true}
   if (pathname === '/api/__quick-correction') return respond(200, state)
   if (['/info', '/api/info'].includes(pathname)) return respond(200, {role, declarantRole, permissions: [],
+    impersonation: getFixtureImpersonation(authorization, ids.user),
     user: {id: ids.user, email: 'correction@example.test'}, expiresAt: new Date(Date.now() + 3600000).toISOString()})
   const base = `/api/declarations/${ids.declaration}`
   const sourcePath = `/api/sources/${ids.source}`
   const common = {id: ids.declaration, sourceId: ids.source, code: 'PE-2026', createdAt: '2026-09-13T00:00:00Z'}
   if (pathname === base || pathname === sourcePath) {
+    if (isCampaign || isTelemetry) {
+      const metadata = isCampaign ? {manualQuickDeclaration: true, collectionCampaignId: 'campagne'} : {}
+      const source = {id: ids.source, type: isCampaign ? 'DECLARATION' : 'API', status: 'COMPLETED', metadata, chunks: []}
+      const declaration = {...common, dataSourceType: isCampaign ? 'MANUAL' : 'API', processingStatus: 'COMPLETED', files: []}
+      return respond(200, {success: true, data: pathname === base ? {...declaration, source} : {...source, declaration}})
+    }
     if (isFile) {
       const declaration = {...common, dataSourceType: 'SPREADSHEET', processingStatus: 'COMPLETED',
         files: [{id: '26000000-0000-4000-8000-000000000011', name: 'declaration.xlsx'}]}
@@ -58,7 +68,7 @@ export async function handleQuickCorrectionFixture(request, send) {
     return respond(200, {success: true, data: pathname === base ? {...declaration, source} : {...source, declaration}})
   }
   if (pathname !== `${base}/quick` && pathname !== `${base}/quick/preview` && pathname !== '/api/declarations/quick/contact') return false
-  if (isFile) return respond(404, {message: 'Saisie en ligne introuvable.'})
+  if (isFile || isCampaign || isTelemetry) return respond(404, {message: 'Saisie en ligne introuvable.'})
   if (role !== 'DECLARANT' || authorization.includes('-collector-denied-')) return respond(403, {message: 'Droits insuffisants.'})
   if (request.method === 'GET') {
     const emptyEntries = state.entries.length ? formEntries.filter(slot => !state.entries.some(row => row.exploitationId === slot.exploitationId)) : []

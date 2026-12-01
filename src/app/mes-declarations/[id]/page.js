@@ -31,7 +31,7 @@ const Page = async ({params}) => {
   }
 
   const declaration = result.data.data
-  const canAct = userResult?.data?.role === 'DECLARANT' && !userResult.data.impersonation?.active
+  const canAct = userResult?.data?.role === 'DECLARANT'
     && getDeclarationProcessingStatus(declaration) !== 'WITHDRAWN'
   const editable = canAct && isOnlineDeclaration(declaration)
     ? await getEditableQuickDeclarationAction(id)

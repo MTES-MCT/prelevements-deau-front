@@ -1,3 +1,5 @@
+import {getFixtureImpersonation} from './impersonation-fixture.mjs'
+
 // Synthetic state, isolated by test token. No real database, file, job or mail.
 export const declarationProcessingIds = {
   declaration: '15151515-1515-4515-8515-151515151501',
@@ -29,7 +31,7 @@ export async function handleDeclarationProcessingFixture(request, send) {
   }
   if (pathname === '/info' || pathname === '/api/info') {
     return respond(200, {
-      role, declarantRole: 'PRELEVEUR', permissions: [],
+      role, declarantRole: 'PRELEVEUR', permissions: [], impersonation: getFixtureImpersonation(authorization, declarationProcessingIds.user),
       user: {id: declarationProcessingIds.user, email: 'declaration@example.test'},
       expiresAt: new Date(Date.now() + 3600000).toISOString()
     })
@@ -39,20 +41,22 @@ export async function handleDeclarationProcessingFixture(request, send) {
   if (authorization.includes('-withdrawal-')) {
     const file = 'declaration-synthetique.xlsx'
     const empty = authorization.includes('-withdrawal-empty-')
+    const quick = empty || authorization.includes('-withdrawal-quick-')
+    const quickSource = quick ? quickDeclarationDetail('computed', true).source : null
     const forbidden = role !== 'DECLARANT' || authorization.includes('-withdrawal-other-')
     const declaration = {
-      id: declarationProcessingIds.declaration, code: 'TEST123', type: empty ? 'quick-declaration' : 'gespoint',
-      dataSourceType: empty ? 'MANUAL' : 'SPREADSHEET', createdAt: '2021-01-02T00:00:00.000Z',
-      withdrawnAt: state.withdrawnAt, processingStatus: state.withdrawnAt ? 'WITHDRAWN' : empty ? 'COMPLETED' : 'FAILED',
-      canWithdrawFile: !forbidden && !empty && !state.withdrawnAt,
-      files: empty || state.withdrawnAt ? [] : [{id: 'file', filename: file, url: '/synthetic-file.xlsx'}],
-      processingEvents: state.withdrawnAt ? [{status: 'WITHDRAWN', createdAt: state.withdrawnAt, metadata: {files: empty ? [] : [file]}}] : [],
-      source: empty ? {id: declarationProcessingIds.source, type: 'DECLARATION', status: 'COMPLETED', metadata: {manualQuickDeclaration: true, entriesCount: 0}, chunks: []} : null
+      id: declarationProcessingIds.declaration, code: 'TEST123', type: quick ? 'quick-declaration' : 'gespoint',
+      dataSourceType: quick ? 'MANUAL' : 'SPREADSHEET', createdAt: '2021-01-02T00:00:00.000Z',
+      withdrawnAt: state.withdrawnAt, processingStatus: state.withdrawnAt ? 'WITHDRAWN' : quick ? 'COMPLETED' : 'FAILED',
+      canWithdrawFile: !forbidden && !quick && !state.withdrawnAt,
+      files: quick || state.withdrawnAt ? [] : [{id: 'file', filename: file, url: '/synthetic-file.xlsx'}],
+      processingEvents: state.withdrawnAt ? [{status: 'WITHDRAWN', createdAt: state.withdrawnAt, metadata: {files: quick ? [] : [file]}}] : [],
+      source: empty ? {...quickSource, metadata: {manualQuickDeclaration: true, entriesCount: 0}, chunks: []} : quickSource
     }
     if (pathname === declarationPath && request.method === 'GET') return respond(200, {success: true, data: declaration})
     if (pathname === `${declarationPath}/quick`) {
-      return !forbidden && empty && !state.withdrawnAt
-        ? respond(200, {success: true, data: {entries: []}}) : respond(403, {message: 'Accès refusé.'})
+      return !forbidden && quick && !state.withdrawnAt
+        ? respond(200, {success: true, data: {entries: empty ? [] : [{id: 'index-actuel', value: 1525}]}}) : respond(403, {message: 'Accès refusé.'})
     }
     if (pathname === `${declarationPath}/withdrawal/preview`) {
       if (forbidden) return respond(403, {message: 'Accès refusé.'})
@@ -60,7 +64,9 @@ export async function handleDeclarationProcessingFixture(request, send) {
       const changes = empty ? [] : [{periodStartDate: '2021-01-01', periodEndDate: '2021-01-02',
         before: state.conflict ? 7 : 0, after: null, pointName: 'Forage des prés'}]
       return respond(200, {success: true, data: {previewToken: `check-${state.previews}`, changes,
-        ...(empty ? {series: []} : {files: [file], measurements: state.conflict ? 2 : 1})}})
+        ...(quick ? {series: empty ? [] : [{pointName: 'Forage des prés', flowType: 'PRELEVEMENT', status: 'REMOVED',
+          before: {type: 'INDEX', value: 1525, readingDate: '2026-07-10'}, after: null, periods: [], warnings: []}]}
+          : {files: [file], measurements: state.conflict ? 2 : 1})}})
     }
     if (pathname === declarationPath && request.method === 'DELETE') {
       const chunks = []
