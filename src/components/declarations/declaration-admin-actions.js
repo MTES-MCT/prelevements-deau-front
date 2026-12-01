@@ -2,6 +2,7 @@
 
 import {useId, useMemo, useRef, useState} from 'react'
 import {useRouter} from '@bprogress/next/app'
+import {useModalTriggerReady} from '@/hook/use-modal-trigger-ready.js'
 import {createModal} from '@codegouvfr/react-dsfr/Modal'
 import {replayDeclarationAction} from '@/server/actions/declarations.js'
 
@@ -9,6 +10,7 @@ export default function DeclarationAdminActions({declarationCode, declarationId,
   const router = useRouter()
   const id = useId().replaceAll(':', '')
   const modal = useMemo(() => createModal({id: `replay-declaration-${id}`, isOpenedByDefault: false}), [id])
+  const ready = useModalTriggerReady(modal)
   const [pending, setPending] = useState(false)
   const lock = useRef(false)
   const [error, setError] = useState(null)
@@ -38,7 +40,7 @@ export default function DeclarationAdminActions({declarationCode, declarationId,
   }
 
   return <>
-    <button type='button' className='fr-btn fr-btn--sm fr-btn--secondary fr-icon-refresh-line fr-btn--icon-left' {...modal.buttonProps}>Rejouer</button>
+    <button disabled={!ready} type='button' className='fr-btn fr-btn--sm fr-btn--secondary fr-icon-refresh-line fr-btn--icon-left' {...modal.buttonProps}>Rejouer</button>
     {replayed && <p role='status' className='fr-text--xs'>Retraitement demandé à l’orchestrateur.</p>}
     <modal.Component title='Rejouer par l’orchestrateur' buttons={[
       {children: 'Annuler', priority: 'secondary', disabled: pending},
