@@ -2,6 +2,7 @@ const headers = {'Cache-Control': 'private, no-store'}
 const queries = {
   territory: ['zoneId', 'zones', 'period', 'periodType', 'year', 'origin', 'flowType', 'waterBodyType', 'waterBodyTypes', 'sections'],
   map: ['scope', 'zoneId', 'zones'],
+  'origin-comparison': ['zoneId', 'year', 'flowType'],
   'water-resources/piezometry': ['scope', 'zoneId', 'zones', 'period', 'includeIps'],
   'water-resources/flows': ['scope', 'zoneId', 'zones', 'period']
 }

@@ -57,6 +57,15 @@ export function buildDashboardTerritorySearch(options = {}) {
   return search ? `?${search}` : ''
 }
 
+export function buildMissingPointsSearch({zoneCodes, zoneId, periodType, period, page}) {
+  const parameters = new URLSearchParams()
+  appendZoneSelection(parameters, {zoneCodes, zoneId})
+  if (periodType) parameters.set('periodType', periodType)
+  if (period) parameters.set('period', period)
+  if (page) parameters.set('page', page)
+  return `?${parameters}`
+}
+
 export function buildDashboardMapSearch({scope, zoneCodes, zoneId} = {}) {
   if (!DASHBOARD_MAP_SCOPES.has(scope)) {
     throw new Error('scope doit valoir territory ou activity.')

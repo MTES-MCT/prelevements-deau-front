@@ -673,3 +673,36 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     }
   })
 }
+
+test('les courbes changent de territoire sans modifier le tableau de bord et ses autres graphiques', async ({page, context}) => {
+  const {trigger, requests} = await openDashboard(page, context, 'INSTRUCTOR', {origins: true})
+  const select = page.getByLabel('Territoire des courbes')
+  await select.scrollIntoViewIfNeeded()
+  await expect(select).toHaveValue(dep33)
+  const histogram = page.getByLabel('Origine du prélèvement', {exact: true})
+  await expect(histogram).toHaveValue('COURS_EAU')
+  const baseline = (await requests()).length
+  await select.selectOption('00000000-0000-4000-8000-000000000047')
+  await expect(page.getByRole('checkbox', {name: 'Drain', exact: true})).toBeChecked()
+  await expect(trigger).toContainText('Gironde')
+  await expect(histogram).toHaveValue('COURS_EAU')
+  expect((await requests()).length).toBe(baseline)
+})
+
+test('le taux distingue les points déclarés et ouvre la liste de la période sélectionnée', async ({page, context}) => {
+  await openDashboard(page, context, 'INSTRUCTOR')
+  const section = page.getByRole('heading', {name: 'Points de prélèvement et de rejet déclarés'}).locator('..').locator('..')
+  await expect(section).toContainText('2 points sur 10')
+  await expect(section).toContainText('8 points sans déclaration')
+  await section.getByRole('link', {name: 'Voir la liste'}).click()
+  await expect(page.getByRole('heading', {name: 'Points sans déclaration'})).toBeVisible()
+  await expect(page).toHaveURL(/zoneId=00000000-0000-4000-8000-000000000033/)
+  await expect(page.getByRole('cell', {name: 'Point synthétique 8', exact: true})).toBeVisible()
+})
+
+test('les agrégats collectifs d’un déclarant ne proposent pas la liste des points tiers', async ({page, context}) => {
+  await openDashboard(page, context, 'DECLARANT', {origins: true})
+  await expect(page.getByText('28 points sans déclaration')).toBeVisible()
+  await expect(page.getByRole('link', {name: 'Voir la liste'})).toHaveCount(0)
+  await expect(page.getByLabel('Territoire des courbes').getByRole('option', {name: /Département/})).toHaveCount(0)
+})

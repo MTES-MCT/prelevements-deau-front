@@ -1,10 +1,12 @@
 'use client'
 
-import {useMemo, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import dynamic from 'next/dynamic'
 
 import {useNearViewport} from '@/components/ui/deferred-render.js'
 import DashboardVolumesChart from '@/components/dashboard/dashboard-volumes-chart.js'
+import {zoneTypePresentations} from '@/components/zones/zone-types.js'
+import {loadDashboardOriginComparison} from '@/lib/dashboard-client.js'
 import {getOriginChartWindow, getYearDates} from '@/lib/dashboard-origin-volumes.js'
 
 const ChartLoading = () => <p className='fr-mb-0' role='status'>Chargement du graphique…</p>
@@ -47,8 +49,7 @@ function OriginComparison({origins, byOrigin, year, showChart}) {
   }
 
   return (
-    <section aria-labelledby='dashboard-origin-comparison' className='mt-6 border border-gray-200 bg-white p-5 md:p-6'>
-      <h3 className='fr-h3 fr-mb-2v' id='dashboard-origin-comparison'>Évolution des volumes par origine</h3>
+    <>
       {origins.length > 0 && (
         <fieldset className='mb-3'>
           <legend className='fr-label mb-2'>Origines à afficher</legend>
@@ -114,11 +115,62 @@ function OriginComparison({origins, byOrigin, year, showChart}) {
               </div>
             </>
           )}
+    </>
+  )
+}
+
+const comparisonZoneTypes = ['SAGE', 'PTGE', 'DEPARTEMENT']
+
+function TerritoryComparison({data, zones, pageZoneId, showChart}) {
+  const available = zones.filter(zone => comparisonZoneTypes.includes(zone.type))
+  const [chosenId, setChosenId] = useState(null)
+  const zone = available.find(item => item.id === chosenId)
+    ?? available.find(item => item.isDashboardDefault)
+    ?? available.find(item => item.id === pageZoneId)
+    ?? available[0]
+  const zoneId = zone?.id
+  const {flowType, selectedYear} = data
+  const usePageData = zoneId === pageZoneId
+  const [response, setResponse] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const key = JSON.stringify([zoneId, flowType, selectedYear, attempt])
+  useEffect(() => {
+    if (!showChart || !zoneId || usePageData) return
+    const controller = new AbortController()
+    loadDashboardOriginComparison({zoneId, flowType, year: selectedYear}, {signal: controller.signal}).then(
+      result => { if (!controller.signal.aborted) setResponse({key, result}) },
+      error => { if (!controller.signal.aborted) setResponse({key, error: error.message}) }
+    )
+    return () => controller.abort()
+  }, [showChart, zoneId, usePageData, flowType, selectedYear, key])
+
+  const current = usePageData ? {result: data} : response?.key === key ? response : null
+  return (
+    <section aria-labelledby='dashboard-origin-comparison' className='mt-6 border border-gray-200 bg-white p-5 md:p-6'>
+      <h3 className='fr-h3 fr-mb-2v' id='dashboard-origin-comparison'>Évolution des volumes par origine</h3>
+      {zone ? (
+        <>
+          <div className='fr-select-group md:max-w-md'>
+            <label className='fr-label' htmlFor='dashboard-comparison-zone'>Territoire des courbes</label>
+            <select className='fr-select' id='dashboard-comparison-zone' disabled={available.length === 1} value={zoneId} onChange={event => setChosenId(event.target.value)}>
+              {available.map(option => <option key={option.id} value={option.id}>{zoneTypePresentations[option.type].label} · {option.name}</option>)}
+            </select>
+          </div>
+          {current?.error ? (
+            <div role='alert'>
+              <p>{current.error}</p>
+              <button type='button' className='fr-btn fr-btn--secondary fr-btn--sm' onClick={() => setAttempt(n => n + 1)}>Réessayer</button>
+            </div>
+          ) : current?.result ? (
+            <OriginComparison key={key} byOrigin={current.result.byOrigin} origins={current.result.originOptions} showChart={showChart} year={current.result.selectedYear} />
+          ) : <p role='status'>Chargement des courbes…</p>}
+        </>
+      ) : <p>Aucun SAGE, PTGE ou département accessible pour ces courbes.</p>}
     </section>
   )
 }
 
-export default function DashboardOriginVolumes({data, isLoading, onFlowChange, onOriginChange, onYearChange}) {
+export default function DashboardOriginVolumes({data, zones, pageZoneId, isLoading, onFlowChange, onOriginChange, onYearChange}) {
   const {containerRef, shouldRender} = useNearViewport('400px 0px')
   const {originOptions, flowType, selectedOrigin, selectedYear, yearOptions} = data
   const withdrawn = flowType !== 'REJET'
@@ -161,7 +213,7 @@ export default function DashboardOriginVolumes({data, isLoading, onFlowChange, o
         title={withdrawn ? 'Volumes prélevés par sous-usage' : 'Volumes rejetés par sous-usage'}
       />
       <div ref={containerRef}>
-        <OriginComparison key={`${flowType}-${selectedYear}`} byOrigin={data.byOrigin} origins={originOptions} showChart={shouldRender} year={selectedYear} />
+        <TerritoryComparison data={data} zones={zones} pageZoneId={pageZoneId} showChart={shouldRender} />
       </div>
     </div>
   )

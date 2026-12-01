@@ -40,6 +40,10 @@ function createDashboard(role, parameters, {noZones, onlyOne, collector, revoked
     unknownZoneCodes: [],
     metrics: {totalPoints, usageDistribution: []},
     registeredPrelevements: {
+      totalPointsCount: totalPoints,
+      declaredPointsCount: selectedZoneCodes.length * 2,
+      missingPointsCount: totalPoints - selectedZoneCodes.length * 2,
+      canListMissingPoints: role !== 'DECLARANT',
       selectedPeriodType: periodType,
       selectedPeriod: period,
       periodOptions: periodType === 'week'
@@ -139,6 +143,21 @@ export async function handleDashboardFixtureRequest(request, send) {
     }
     if (url.searchParams.get('zoneId') && url.searchParams.get('zoneId') === state.revokedZoneId) status = 403
     send(status, status === 200 ? createDashboard(role, url.searchParams, state) : {message: 'Erreur synthétique de chargement du territoire'})
+  } else if (pathname === '/api/dashboard/origin-comparison') {
+    const chosen = createDashboard(role, url.searchParams, state).zones.find(zone => zone.id === url.searchParams.get('zoneId'))
+    if (chosen) send(200, {...dashboardOriginFixture(url.searchParams, [chosen.code]), zoneId: chosen.id})
+    else send(403, {message: 'Territoire inaccessible'})
+  } else if (pathname === '/api/dashboard/missing-points') {
+    if (role === 'DECLARANT') send(403, {message: 'Liste inaccessible'})
+    else {
+      const current = createDashboard(role, url.searchParams, state).registeredPrelevements
+      const total = current.missingPointsCount
+      const page = Math.min(Number(url.searchParams.get('page')) || 1, Math.max(1, Math.ceil(total / 25)))
+      const points = Array.from({length: Math.min(25, total - (page - 1) * 25)}, (_, i) => ({
+        id: 'synthetic-' + i, name: 'Point synthétique ' + ((page - 1) * 25 + i + 1), flowType: 'PRELEVEMENT'
+      }))
+      send(200, {total, page, pageSize: 25, periodLabel: current.periodOptions[0].label, points})
+    }
   } else if (pathname === '/api/dashboard/map') {
     send(200, {points: [], capabilities: {}})
   } else if (pathname.startsWith('/api/dashboard/water-resources/')) {
