@@ -27,6 +27,7 @@ function createDashboard(role, parameters, {noZones, onlyOne, collector, revoked
   const totalPoints = multiZone ? selected.length * 10 : (zones.indexOf(selected[0]) + 1) * 10
   const periodType = parameters.get('periodType') || 'month'
   const period = parameters.get('period') || (periodType === 'week' ? '2026-W39' : '2026-09')
+  const declaredPoints = period === '2025-11' ? 0 : selectedZoneCodes.length * 2
   const year = Number(parameters.get('year')) || 2026
   const usage = {id: 'synthetic-irrigation', code: '2', label: 'Irrigation'}
   const volume = (year === 2026 ? 20 : 10) * (multiZone ? 1 : totalPoints / 10)
@@ -41,8 +42,8 @@ function createDashboard(role, parameters, {noZones, onlyOne, collector, revoked
     metrics: {totalPoints, usageDistribution: []},
     registeredPrelevements: {
       totalPointsCount: totalPoints,
-      declaredPointsCount: selectedZoneCodes.length * 2,
-      missingPointsCount: totalPoints - selectedZoneCodes.length * 2,
+      declaredPointsCount: declaredPoints,
+      missingPointsCount: totalPoints - declaredPoints,
       canListMissingPoints: role !== 'DECLARANT',
       selectedPeriodType: periodType,
       selectedPeriod: period,
@@ -52,7 +53,7 @@ function createDashboard(role, parameters, {noZones, onlyOne, collector, revoked
       byUsage: [{
         usage,
         totalPointsCount: totalPoints,
-        declaredPointsCount: selectedZoneCodes.length * 2,
+        declaredPointsCount: declaredPoints,
         missingPointsCount: selectedZoneCodes.length * 8
       }]
     },
@@ -83,7 +84,7 @@ function createDashboard(role, parameters, {noZones, onlyOne, collector, revoked
 const missingPointId = i => `71111111-1111-4111-8111-${String(i).padStart(12, '0')}`
 const usageOptions = [
   {id: '81111111-1111-4111-8111-111111111111', code: '2', label: 'Irrigation'},
-  {id: '81111111-1111-4111-8111-111111111112', code: '3', label: 'Eau potable'}
+  {id: '81111111-1111-4111-8111-111111111112', code: '5', label: 'Eau potable', color: '#1D70B8'}
 ]
 
 function missingPointFixture(n) {
@@ -108,7 +109,8 @@ function missingPointsFixture(dashboard, params) {
   const page = Math.min(Number(params.get('page')) || 1, Math.max(1, Math.ceil(total / pageSize)))
   return {
     zones: dashboard.zones.filter(z => params.has('zoneId') ? z.id === params.get('zoneId') : dashboard.selectedZoneCodes.includes(z.code)),
-    periodLabel: block.periodOptions.find(p => p.value === block.selectedPeriod)?.label, usageOptions, total, unfilteredTotal,
+    periodLabel: block.periodOptions.find(p => p.value === block.selectedPeriod)?.label ?? (block.selectedPeriod === '2025-11' ? 'Novembre 2025' : block.selectedPeriod),
+    usageOptions, total, unfilteredTotal,
     page, pageSize, points: items.slice((page - 1) * pageSize, page * pageSize)
   }
 }
