@@ -57,12 +57,15 @@ export function buildDashboardTerritorySearch(options = {}) {
   return search ? `?${search}` : ''
 }
 
-export function buildMissingPointsSearch({zoneCodes, zoneId, periodType, period, page}) {
+export function buildMissingPointsSearch({zoneCodes, zoneId, periodType, period, q, usageId, page, pageSize}) {
   const parameters = new URLSearchParams()
   appendZoneSelection(parameters, {zoneCodes, zoneId})
   if (periodType) parameters.set('periodType', periodType)
   if (period) parameters.set('period', period)
+  if (q?.trim()) parameters.set('q', q.trim())
+  if (usageId) parameters.set('usageId', usageId)
   if (page) parameters.set('page', page)
+  if (pageSize) parameters.set('pageSize', pageSize)
   return `?${parameters}`
 }
 

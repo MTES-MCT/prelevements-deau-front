@@ -80,6 +80,39 @@ function createDashboard(role, parameters, {noZones, onlyOne, collector, revoked
   return result
 }
 
+const missingPointId = i => `71111111-1111-4111-8111-${String(i).padStart(12, '0')}`
+const usageOptions = [
+  {id: '81111111-1111-4111-8111-111111111111', code: '2', label: 'Irrigation'},
+  {id: '81111111-1111-4111-8111-111111111112', code: '3', label: 'Eau potable'}
+]
+
+function missingPointFixture(n) {
+  return {
+    id: missingPointId(n), name: 'Point synthétique ' + n, flowType: n % 2 ? 'PRELEVEMENT' : 'REJET',
+    communeName: n % 2 ? 'Eymet' : 'Branne', canReadDetail: n !== 2,
+    usages: n === 1 ? usageOptions : [usageOptions[n % 2]],
+    establishments: n === 1 ? [{name: 'Verger du Levant', countingCodes: ['EX-101', 'EX-103']}, {name: 'Ferme des Prés', countingCodes: ['EX-102']}]
+      : n === 2 ? [{name: null, countingCodes: ['EX-202']}] : []
+  }
+}
+
+function missingPointsFixture(dashboard, params) {
+  const block = dashboard.registeredPrelevements
+  const unfilteredTotal = block.missingPointsCount
+  const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const items = Array.from({length: unfilteredTotal}, (_, i) => missingPointFixture(i + 1)).filter(point =>
+    (!params.get('usageId') || point.usages.some(u => u.id === params.get('usageId')))
+    && normalize([point.name, point.communeName, ...point.establishments.flatMap(e => [e.name ?? '', ...e.countingCodes])].join(' ')).includes(normalize(params.get('q') ?? '')))
+  const total = items.length
+  const pageSize = Number(params.get('pageSize')) || 25
+  const page = Math.min(Number(params.get('page')) || 1, Math.max(1, Math.ceil(total / pageSize)))
+  return {
+    zones: dashboard.zones.filter(z => params.has('zoneId') ? z.id === params.get('zoneId') : dashboard.selectedZoneCodes.includes(z.code)),
+    periodLabel: block.periodOptions.find(p => p.value === block.selectedPeriod)?.label, usageOptions, total, unfilteredTotal,
+    page, pageSize, points: items.slice((page - 1) * pageSize, page * pageSize)
+  }
+}
+
 function waterResources(pathname, enabled) {
   if (!enabled || !pathname.endsWith('/flows')) return {stations: [], warnings: []}
   return {
@@ -149,15 +182,11 @@ export async function handleDashboardFixtureRequest(request, send) {
     else send(403, {message: 'Territoire inaccessible'})
   } else if (pathname === '/api/dashboard/missing-points') {
     if (role === 'DECLARANT') send(403, {message: 'Liste inaccessible'})
-    else {
-      const current = createDashboard(role, url.searchParams, state).registeredPrelevements
-      const total = current.missingPointsCount
-      const page = Math.min(Number(url.searchParams.get('page')) || 1, Math.max(1, Math.ceil(total / 25)))
-      const points = Array.from({length: Math.min(25, total - (page - 1) * 25)}, (_, i) => ({
-        id: 'synthetic-' + i, name: 'Point synthétique ' + ((page - 1) * 25 + i + 1), flowType: 'PRELEVEMENT'
-      }))
-      send(200, {total, page, pageSize: 25, periodLabel: current.periodOptions[0].label, points})
-    }
+    else send(200, missingPointsFixture(createDashboard(role, url.searchParams, state), url.searchParams))
+  } else if (/^\/api\/points-prelevement\/71111111-1111-4111-8111-\d{12}$/.test(pathname)) {
+    const point = missingPointFixture(Number(pathname.split('-').at(-1)))
+    if (!point.canReadDetail) send(403, {message: 'Fiche indisponible'})
+    else send(200, {...point, waterBodyType: 'SUPERFICIELLE', right: {permissions: []}, documents: [], regles: []})
   } else if (pathname === '/api/dashboard/map') {
     send(200, {points: [], capabilities: {}})
   } else if (pathname.startsWith('/api/dashboard/water-resources/')) {

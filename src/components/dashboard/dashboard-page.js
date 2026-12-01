@@ -539,10 +539,11 @@ const RegisteredPrelevementsSection = ({
         </ul>
         {Number.isInteger(data.missingPointsCount) && (
           <p className='mb-0 mt-5'>
-            {formatCount(data.missingPointsCount, 'point sans déclaration', 'points sans déclaration')}
-            {data.canListMissingPoints && data.missingPointsCount > 0 && (
-              <> · <Link className='fr-link' href={missingListHref} prefetch={false}>Voir la liste</Link></>
-            )}
+            {data.canListMissingPoints && data.missingPointsCount > 0 ? (
+              <Link className='fr-link fr-icon-arrow-right-line fr-link--icon-right' href={missingListHref} prefetch={false}>
+                {data.missingPointsCount === 1 ? 'Voir le point sans déclaration' : `Voir les ${formatCount(data.missingPointsCount, 'point sans déclaration', 'points sans déclaration')}`}
+              </Link>
+            ) : formatCount(data.missingPointsCount, 'point sans déclaration', 'points sans déclaration')}
           </p>
         )}
       </>
