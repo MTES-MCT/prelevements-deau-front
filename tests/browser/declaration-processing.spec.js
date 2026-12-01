@@ -12,8 +12,8 @@ test.beforeEach(async ({page}) => {
   await page.clock.install()
 })
 
-async function authenticate(context, role) {
-  const apiToken = `browser-test-declaration-processing-${role.toLowerCase()}-${randomUUID()}`
+async function authenticate(context, role, scenario = 'processing') {
+  const apiToken = `browser-test-declaration-processing-${role.toLowerCase()}-${scenario}-${randomUUID()}`
   const token = await encode({
     secret: 'browser-tests-only-never-a-real-secret', maxAge: 3600,
     token: {
@@ -84,3 +84,51 @@ for (const role of ['ADMIN', 'INSTRUCTOR', 'DECLARANT']) {
     expect((await readState(context, token)).reads).toEqual(reads)
   })
 }
+
+test('retrait du fichier, vérification des volumes à zéro et nouvelle confirmation après conflit', async ({page, context}) => {
+  const token = await authenticate(context, 'DECLARANT', 'withdrawal-conflict')
+  const path = declarationPath('DECLARANT')
+  await page.goto(frontUrl + path)
+  const open = page.getByRole('button', {name: 'Supprimer ma déclaration'})
+  await open.click()
+  const modal = page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'})
+  await expect(modal.getByText('declaration-synthetique.xlsx', {exact: true})).toBeVisible()
+  await expect(modal.getByText(/01\/01\/2021.*02\/01\/2021.*Avant : 0 m³.*Après : Aucun/)).toBeVisible()
+  await modal.getByRole('button', {name: 'Annuler'}).click()
+  expect((await readState(context, token)).confirmations).toBeUndefined()
+  await open.click()
+  const confirm = modal.getByRole('button', {name: 'Supprimer la déclaration', exact: true})
+  await confirm.click()
+  await expect(modal.getByText(/Avant : 7 m³/)).toBeVisible()
+  await expect(modal.getByText(/Vérifiez le nouvel aperçu/)).toBeVisible()
+  expect((await readState(context, token)).confirmations).toEqual(['check-2'])
+  await confirm.click()
+  await expect(page.getByText('Déclaration supprimée', {exact: true})).toBeVisible()
+  await expect(page.getByRole('heading', {name: 'Fichiers supprimés'})).toBeVisible()
+  await expect(page.getByText('declaration-synthetique.xlsx', {exact: true})).toBeVisible()
+  await expect(page.getByRole('link', {name: 'declaration-synthetique.xlsx'})).toHaveCount(0)
+  await expect(open).toHaveCount(0)
+  expect((await readState(context, token)).confirmations).toEqual(['check-2', 'check-3'])
+  await page.goto(frontUrl + '/mes-declarations')
+  await expect(page.getByText('Supprimée le 11/09/2026')).toBeVisible()
+  await page.getByRole('link', {name: /Consulter/}).last().click()
+  await expect(page.getByRole('heading', {name: 'Fichiers supprimés'})).toBeVisible()
+})
+
+test('le déclarant peut retirer le dossier rapide dont toutes les mesures ont déjà été retirées', async ({page, context}) => {
+  await authenticate(context, 'DECLARANT', 'withdrawal-empty')
+  await page.goto(frontUrl + declarationPath('DECLARANT'))
+  await expect(page.getByRole('link', {name: 'Modifier ma déclaration'})).toHaveCount(0)
+  await page.getByRole('button', {name: 'Supprimer ma déclaration'}).click()
+  const modal = page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'})
+  await expect(modal.getByText('Cette déclaration ne contient plus de mesure active.')).toBeVisible()
+  await modal.getByRole('button', {name: 'Supprimer la déclaration', exact: true}).click()
+  await expect(page.getByText('Déclaration supprimée', {exact: true})).toBeVisible()
+})
+
+test('un fichier consultable déposé par un autre déclarant ne propose pas de suppression', async ({page, context}) => {
+  await authenticate(context, 'DECLARANT', 'withdrawal-other')
+  await page.goto(frontUrl + declarationPath('DECLARANT'))
+  await expect(page.getByRole('link', {name: 'declaration-synthetique.xlsx'})).toBeVisible()
+  await expect(page.getByRole('button', {name: 'Supprimer ma déclaration'})).toHaveCount(0)
+})

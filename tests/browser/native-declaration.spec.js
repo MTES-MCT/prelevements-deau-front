@@ -22,7 +22,8 @@ for (const historical of [true, false]) {
     await authenticate(context, 'ADMIN', historical ? 'historical-replay' : 'ordinary-replay')
     await page.goto(`${frontUrl}/declarations/${nativeIds.source}`)
     await expect(page.getByRole('heading', {name: 'Données déclarées', exact: true})).toBeVisible()
-    await expect(page.getByRole('button', {name: 'Supprimer', exact: true})).toBeVisible()
+    await expect(page.getByRole('button', {name: /Supprimer/})).toHaveCount(0)
+    await expect(page.getByRole('link', {name: /Modifier la déclaration/})).toHaveCount(0)
     await expect(page.getByRole('button', {name: 'Rejouer', exact: true})).toHaveCount(historical ? 0 : 1)
   })
 }

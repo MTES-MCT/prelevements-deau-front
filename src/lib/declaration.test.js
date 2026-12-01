@@ -26,21 +26,21 @@ test('les télérelèves compteur restent en lecture seule même pour un adminis
   const declaration = {id: 'declaration', files: [{id: 'file'}]}
   const source = {type: 'API', metadata: {calculationStrategy: 'METER'}, declaration}
   t.true(isMeterTelemetrySource(source))
-  t.deepEqual(getDeclarationAdminCapabilities(source, 'ADMIN'), {canDelete: false, canReplay: false})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration, readOnly: true}, 'ADMIN'), {canDelete: false, canReplay: false})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration}, 'ADMIN'), {canDelete: true, canReplay: true})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration, canDelete: false, canReplay: false}, 'ADMIN'), {canDelete: false, canReplay: false})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration}, 'DECLARANT'), {canDelete: false, canReplay: false})
+  t.deepEqual(getDeclarationAdminCapabilities(source, 'ADMIN'), {canReplay: false})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration, readOnly: true}, 'ADMIN'), {canReplay: false})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration}, 'ADMIN'), {canReplay: true})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration, canDelete: false, canReplay: false}, 'ADMIN'), {canReplay: false})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration}, 'DECLARANT'), {canReplay: false})
 })
 
-test('le rejeu générique est masqué pour les dossiers DN historiques, sans retirer les autres actions', t => {
+test('le rejeu générique est masqué pour les dossiers DN historiques', t => {
   const declaration = {id: 'historical-declaration', files: [{id: 'original-file'}]}
   const metadata = {provenance: 'DN', historicalAccepted: true}
-  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata}, 'ADMIN'), {canDelete: true, canReplay: false})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata, canReplay: true}, 'ADMIN'), {canDelete: true, canReplay: false})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration: {...declaration, importSourceId: 'reunion:DN:80149:12345'}}, 'ADMIN'), {canDelete: true, canReplay: false})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata: {provenance: 'PE', historicalAccepted: true}}, 'ADMIN'), {canDelete: true, canReplay: true})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata: {provenance: 'DN', historicalAccepted: false}}, 'ADMIN'), {canDelete: true, canReplay: true})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata}, 'ADMIN'), {canReplay: false})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata, canReplay: true}, 'ADMIN'), {canReplay: false})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration: {...declaration, importSourceId: 'reunion:DN:80149:12345'}}, 'ADMIN'), {canReplay: false})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata: {provenance: 'PE', historicalAccepted: true}}, 'ADMIN'), {canReplay: true})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata: {provenance: 'DN', historicalAccepted: false}}, 'ADMIN'), {canReplay: true})
 })
 
 test('isTelemetrySource détecte les sources API et les déclarations API', t => {
@@ -293,4 +293,12 @@ test('formatFullAddress assemble uniquement les segments renseignés', t => {
 
   t.is(formatFullAddress({postalCode: '75000', city: 'Paris'}), '75000 Paris')
   t.is(formatFullAddress({}), '')
+})
+
+test('le retrait daté prend la priorité sur la source et empêche le rejeu ou le polling', t => {
+  const declaration = {id: 'test', processingStatus: 'WITHDRAWN', withdrawnAt: '2026-08-01T10:00:00Z', files: [{id: 'file'}]}
+  const source = {status: 'PENDING', declaration}
+  t.is(getDeclarationDisplayStatus(declaration, source), 'WITHDRAWN')
+  t.false(isDeclarationTreatmentPending(declaration, source))
+  t.false(getDeclarationAdminCapabilities(source, 'ADMIN').canReplay)
 })
