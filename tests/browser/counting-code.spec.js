@@ -62,12 +62,22 @@ test('deux comptages du même PP gardent index, saisies et payloads indépendant
   await calendar.getByRole('button', {name: '1', exact: true}).first().click()
   await calendar.getByRole('button', {name: '21', exact: true}).click()
   await calendar.getByRole('button', {name: 'Valider', exact: true}).click()
+  const firstVolume = page.getByRole('textbox', {name: 'Volume (m³) — Point partagé — Code comptage : 001', exact: true})
+  const secondVolume = page.getByRole('textbox', {name: 'Volume (m³) — Point partagé — Code comptage : 002', exact: true})
+  await expect(firstVolume).toHaveValue('')
+  await expect(secondVolume).toHaveValue('')
+  await firstVolume.fill('20')
+  await secondVolume.fill('40')
   await page.getByRole('button', {name: 'Soumettre 2 volumes', exact: true}).click()
   await review.getByRole('button', {name: 'Confirmer la déclaration'}).click()
   await expect.poll(async () => (await getRequests(context, apiToken)).filter(request => request.path === '/api/declarations/quick').length).toBe(2)
   writes = await getRequests(context, apiToken)
   expect(writes.at(-2).path).toBe('/api/declarations/quick/preview')
   expect(writes.at(-2).body.entries).toEqual(writes.at(-1).body.entries)
+  expect(writes.at(-1).body.entries).toMatchObject([
+    {exploitationId: countingIds.first, value: 20},
+    {exploitationId: countingIds.second, value: 40}
+  ])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   await page.screenshot({path: testInfo.outputPath('comptages-distincts.png'), animations: 'disabled'})
 })
