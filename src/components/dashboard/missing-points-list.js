@@ -17,6 +17,15 @@ export default function MissingPointsList({data, filters, latestPeriod}) {
   const [pending, startTransition] = useTransition()
   const [query, setQuery] = useState(filters.q ?? '')
   const [usage, setUsage] = useState(filters.usageId ?? '')
+  const [knownUsages, setKnownUsages] = useState({})
+  const usageOptions = data.usageOptions ?? []
+  const absentUsage = usage && !usageOptions.some(option => option.id === usage)
+  useEffect(() => {
+    if (data.usageOptions?.length) {
+      const labels = Object.fromEntries(data.usageOptions.map(option => [option.id, getUsageLabel(option)]))
+      setKnownUsages(previous => ({...previous, ...labels}))
+    }
+  }, [data.usageOptions])
   const resultsRef = useRef(null)
   const {page, pageSize, total} = data
   const pagination = {page, pageSize, total, totalPages: Math.ceil(total / pageSize)}
@@ -39,14 +48,17 @@ export default function MissingPointsList({data, filters, latestPeriod}) {
     startTransition(() => router.push(next, {scroll: false}))
   }
   const changePage = page => navigate({page})
-  const submit = event => {
-    event.preventDefault()
-    const values = new FormData(event.currentTarget)
+  const applyFilters = (form, q, usageId) => {
+    const values = new FormData(form)
     const year = String(Number(values.get('periodYear'))).padStart(4, '0')
     const part = values.get('periodPart')
     if (!part) return
     const period = `${year}-${filters.periodType === 'week' ? 'W' : ''}${part}`
-    navigate({period, q: query.trim(), usageId: usage, page: 1})
+    navigate({period, q, usageId, page: 1})
+  }
+  const submit = event => {
+    event.preventDefault()
+    applyFilters(event.currentTarget, query.trim(), usage)
   }
 
   return <div className='flex flex-col gap-3'>
@@ -64,18 +76,21 @@ export default function MissingPointsList({data, filters, latestPeriod}) {
             <label className='fr-label' htmlFor='missing-usage'>Usage</label>
             <select id='missing-usage' className='fr-select' value={usage} onChange={event => setUsage(event.target.value)}>
               <option value=''>Tous les usages</option>
-              {(data.usageOptions ?? []).map(option => <option key={option.id} value={option.id}>{getUsageLabel(option)}</option>)}
+              {absentUsage && <option value={usage}>{knownUsages[usage] || 'Usage sélectionné'} – aucun point sans déclaration</option>}
+              {usageOptions.map(option => <option key={option.id} value={option.id}>{getUsageLabel(option)}</option>)}
             </select>
           </div>
           <MissingPointsPeriodFilter key={currentHref} type={filters.periodType} period={filters.period} latestPeriod={latestPeriod} />
         </div>
         <div className='mt-3 flex flex-wrap gap-2'>
           <Button type='submit' size='small' iconId='fr-icon-search-line'>Rechercher</Button>
-          {(query || usage || filters.q || filters.usageId) && <Button type='button' priority='secondary' size='small' iconId='fr-icon-refresh-line' onClick={() => {
+          {(query || usage || filters.q || filters.usageId) && <Button type='button' priority='secondary' size='small' iconId='fr-icon-refresh-line' onClick={event => {
+            const form = event.currentTarget.form
+            if (!form.reportValidity()) return
             setQuery('')
             setUsage('')
-            if (filters.q || filters.usageId) navigate({q: '', usageId: '', page: 1})
-          }}>Réinitialiser</Button>}
+            applyFilters(form, '', '')
+          }}>Effacer la recherche et l’usage</Button>}
         </div>
       </fieldset>
     </form>
