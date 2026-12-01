@@ -25,8 +25,12 @@ export function buildDashboardTerritorySearch(options = {}) {
     parameters.set('year', options.year)
   }
 
-  if (options.origin) parameters.set('origin', options.origin)
-  if (options.flowType) parameters.set('flowType', options.flowType)
+  // The API serves the historical charts by water body when origin is omitted.
+  // Use that contract for every production read, including links saved during the preview.
+  if (process.env.NEXT_PUBLIC_DEPLOY_ENV !== 'prod') {
+    if (options.origin) parameters.set('origin', options.origin)
+    if (options.flowType) parameters.set('flowType', options.flowType)
+  }
 
   if (Array.isArray(options.waterBodyTypes)) {
     parameters.set(
