@@ -754,8 +754,10 @@ const DeclarationSummaryItem = ({
     return content
   }
 
+  const archiveLabel = getDeclarationProcessingStatus(declaration, source) === 'WITHDRAWN'
+    ? `Consulter la déclaration supprimée${declaration.code ? ` n°${declaration.code}` : ''}` : undefined
   return (
-    <Link prefetch={false} href={url} className='block no-underline'>
+    <Link aria-label={archiveLabel} prefetch={false} href={url} className='block no-underline'>
       {content}
     </Link>
   )
