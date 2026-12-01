@@ -47,9 +47,6 @@ function OriginComparison({origins, byOrigin, year}) {
   return (
     <section aria-labelledby='dashboard-origin-comparison' className='mt-6 border border-gray-200 bg-white p-5 md:p-6'>
       <h3 className='fr-h3 fr-mb-2v' id='dashboard-origin-comparison'>Évolution des volumes par origine</h3>
-      <p className='fr-text--sm'>
-        Chaque courbe montre les volumes déclarés pour une origine. Une même eau peut être comptée à plusieurs points, notamment lors d’un transfert entre deux retenues.
-      </p>
       {origins.length > 0 && (
         <fieldset className='mb-3'>
           <legend className='fr-label mb-2'>Origines à afficher</legend>
@@ -68,11 +65,11 @@ function OriginComparison({origins, byOrigin, year}) {
         : visible.length === 0 ? <p role='status'>Sélectionnez au moins une origine du prélèvement.</p>
           : !view ? <p>Aucun volume déclaré sur ce territoire.</p> : (
             <>
-              <p className='fr-text--sm' role='status'>
-                {view.daily ? 'Volumes journaliers.' : view.monthlyFallback
-                  ? 'Volumes mensuels. Le détail journalier est indisponible pour au moins une origine cochée sur cette période. Les valeurs couvrent chaque mois entier.'
-                  : 'Volumes mensuels. Resserrez la période à 31 jours ou moins pour consulter le détail journalier disponible.'}
-              </p>
+              {(view.daily || view.monthlyFallback) && (
+                <p className='fr-text--sm' role='status'>
+                  {view.daily ? 'Volumes journaliers.' : 'Volumes mensuels. Le détail journalier est indisponible pour au moins une origine cochée sur cette période. Les valeurs couvrent chaque mois entier.'}
+                </p>
+              )}
               <ChartWithRangeSlider
                 showRangeSlider
                 allDates={dates}
@@ -88,7 +85,7 @@ function OriginComparison({origins, byOrigin, year}) {
               />
               {undated.length > 0 && (
                 <div className='fr-text--sm'>
-                  <p className='fr-mb-1v'>Volumes de l’année sans détail mensuel, hors courbes</p>
+                  <p className='fr-mb-1v'>Volumes annuels sans répartition par mois</p>
                   <ul>
                     {undated.map(item => (
                       <li key={item.code}>{origins.find(origin => origin.code === item.code).label} · {volumeFormat.format(item.volumeWithoutMonthlyDetail)} m³</li>
