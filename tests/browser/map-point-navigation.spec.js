@@ -9,7 +9,12 @@ const frontUrl = 'https://127.0.0.1:3443'
 const pointPath = `/points-prelevement/${ids.point}`
 const mapPath = `/points-prelevement?point-prelevement=${ids.point}`
 const mapTile = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN49+kXAAWsAttzkl10AAAAAElFTkSuQmCC', 'base64')
-test.use({ignoreHTTPSErrors: true, reducedMotion: 'reduce'})
+test.use({
+  ignoreHTTPSErrors: true,
+  reducedMotion: 'reduce',
+  // Keep every tab on loopback without intercepting the new tab's first navigation.
+  proxy: {server: 'http://127.0.0.1:9', bypass: '127.0.0.1'}
+})
 
 async function authenticate(context, scenario = 'map') {
   const token = await encode({secret: 'browser-tests-only-never-a-real-secret', maxAge: 3600,
@@ -21,10 +26,9 @@ async function authenticate(context, scenario = 'map') {
   })))
 }
 
-test.beforeEach(async ({context}) => {
-  await context.route('**/*', route => {
+test.beforeEach(async ({page}) => {
+  await page.route(url => ['data.geopf.fr', 'openmaptiles.github.io'].includes(url.hostname), route => {
     const url = new URL(route.request().url())
-    if ([frontUrl, 'http://127.0.0.1:3417'].includes(url.origin)) return route.continue()
     if (url.hostname === 'data.geopf.fr' || (url.hostname === 'openmaptiles.github.io' && url.pathname.endsWith('.png'))) {
       return route.fulfill({contentType: 'image/png', body: mapTile})
     }
@@ -56,10 +60,9 @@ for (const [name, options] of [['Ctrl/Cmd-clic', {modifiers: ['ControlOrMeta']}]
     test.skip(isMobile, 'Interaction clavier/souris sur ordinateur')
     await authenticate(context)
     const link = await openPopup(page)
-    const opened = context.waitForEvent('page')
-    await link.click(options)
-    const detail = await opened
+    const [detail] = await Promise.all([context.waitForEvent('page'), link.click(options)])
     await expect(detail).toHaveURL(frontUrl + pointPath)
+    await expect(detail.getByRole('heading', {name: /PP-SYNTHETIQUE/})).toBeVisible()
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(mapPath)
     await expect(link).toBeVisible()
     await detail.close()
