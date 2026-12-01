@@ -1,5 +1,8 @@
 import Link from 'next/link'
+import {Alert} from '@codegouvfr/react-dsfr/Alert'
 
+import MissingPointsList from '@/components/dashboard/missing-points-list.js'
+import {zoneTypePresentations} from '@/components/zones/zone-types.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
 import {buildMissingPointsSearch} from '@/lib/dashboard-api.js'
 import {fetchJSON, withErrorHandling} from '@/server/api-wrapper.js'
@@ -8,39 +11,28 @@ export const metadata = {title: 'Points sans déclaration'}
 export const dynamic = 'force-dynamic'
 
 export default async function MissingPointsPage({searchParams}) {
-  const {zoneId, zones, period, periodType, page} = await searchParams
-  const filters = {zoneId, zoneCodes: typeof zones === 'string' ? zones.split(',') : [], period, periodType}
-  const linkToPage = number => buildMissingPointsSearch({...filters, page: number})
-  const result = await withErrorHandling(() => fetchJSON(`api/dashboard/missing-points${linkToPage(page)}`))
+  const {zoneId, zones, period, periodType, page, pageSize, q, usageId} = await searchParams
+  const scope = {zoneId, zoneCodes: typeof zones === 'string' ? zones.split(',') : [], period, periodType}
+  const filters = {...scope, q: typeof q === 'string' ? q.trim() : '', usageId}
+  const search = buildMissingPointsSearch({...filters, page, pageSize})
+  const result = await withErrorHandling(() => fetchJSON(`api/dashboard/missing-points${search}`))
   const data = result.data
+
   return (
-    <main className='fr-container fr-py-5w'>
+    <main className='min-h-screen bg-[#f7f7fb] pb-12'>
       <StartDsfrOnHydration />
-      <Link href='/tableau-de-bord'>Tableau de bord</Link>
-      <h1 className='fr-h2 fr-mt-3w'>Points sans déclaration</h1>
-      {result.success ? (
-        <>
-          <p>{data.total} point{data.total > 1 ? 's' : ''} sans déclaration · {data.periodLabel}</p>
-          {data.points.length > 0 && (
-            <table className='w-full text-left'>
-              <caption className='sr-only'>Points sans déclaration pour la période sélectionnée</caption>
-              <thead><tr><th scope='col'>Point</th><th scope='col'>Type</th></tr></thead>
-              <tbody>
-                {data.points.map(point => (
-                  <tr className='border-t border-gray-200' key={point.id}><td className='py-2'>{point.name}</td><td>{point.flowType === 'REJET' ? 'Rejet' : 'Prélèvement'}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {data.total > data.pageSize && (
-            <nav aria-label='Pagination des points sans déclaration' className='fr-mt-3w flex flex-wrap items-center gap-4'>
-              {data.page > 1 && <Link href={linkToPage(data.page - 1)} prefetch={false}>Page précédente</Link>}
-              <span>Page {data.page} sur {Math.ceil(data.total / data.pageSize)}</span>
-              {data.page * data.pageSize < data.total && <Link href={linkToPage(data.page + 1)} prefetch={false}>Page suivante</Link>}
-            </nav>
-          )}
-        </>
-      ) : <p role='alert'>{result.error || 'Impossible de charger la liste des points.'}</p>}
+      <div className='fr-container pt-6 md:pt-8'>
+        <Link className='fr-link fr-link--sm fr-icon-arrow-left-line fr-link--icon-left' href={'/tableau-de-bord' + buildMissingPointsSearch(scope)}>Tableau de bord</Link>
+        <div className='mb-4 mt-4'>
+          <h1 className='fr-h3 fr-mb-1v'>Points sans déclaration</h1>
+          {result.success && <p className='fr-text--sm fr-mb-0 text-gray-700'>
+            {[...(data.zones ?? []).map(zone => [zoneTypePresentations[zone.type]?.label, zone.name].filter(Boolean).join(' · ')), data.periodLabel].filter(Boolean).join(' · ')}
+          </p>}
+        </div>
+        {result.success
+          ? <MissingPointsList filters={filters} data={data} />
+          : <Alert severity='error' title='Liste indisponible' description={result.error || 'Impossible de charger les points sans déclaration.'} />}
+      </div>
     </main>
   )
 }

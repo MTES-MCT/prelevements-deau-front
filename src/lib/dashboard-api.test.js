@@ -2,6 +2,7 @@ import test from 'ava'
 
 import {
   buildDashboardMapSearch,
+  buildMissingPointsSearch,
   buildDashboardTerritorySearch,
   buildDashboardWaterResourceSearch
 } from './dashboard-api.js'
@@ -66,4 +67,12 @@ test('le tableau de bord peut demander l’origine par défaut ou explicite sans
     t.is(query.get('flowType'), 'PRELEVEMENT')
     t.is(query.get('sections'), 'volumesByUsage')
   }
+})
+
+test('la liste des points conserve territoire, période, filtre, recherche et pagination dans une URL copiable', t => {
+  const params = new URLSearchParams(buildMissingPointsSearch({
+    zoneCodes: ['SAGE-A', 'SAGE-B'], periodType: 'month', period: '2026-10', q: ' Verger & Aulnes ', usageId: 'irrigation', page: 2, pageSize: 50
+  }))
+  t.deepEqual(Object.fromEntries(params), {zones: 'SAGE-A,SAGE-B', periodType: 'month', period: '2026-10', q: 'Verger & Aulnes', usageId: 'irrigation', page: '2', pageSize: '50'})
+  t.is(buildMissingPointsSearch({zoneId: 'a', zoneCodes: ['b'], q: '  ', usageId: ''}), '?zoneId=a')
 })
