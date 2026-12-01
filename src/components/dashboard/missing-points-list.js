@@ -82,7 +82,7 @@ export default function MissingPointsList({data, filters}) {
             <label className='fr-label' htmlFor='missing-point-search'>Rechercher un point
               <span className='fr-hint-text'>Nom du point, commune, préleveur, établissement ou code comptage</span>
             </label>
-            <input id='missing-point-search' className='fr-input' type='search' value={query} onChange={event => setQuery(event.target.value)} />
+            <input id='missing-point-search' className='fr-input' type='search' maxLength={200} value={query} onChange={event => setQuery(event.target.value)} />
           </div>
           <div className='fr-select-group fr-mb-0'>
             <label className='fr-label' htmlFor='missing-usage'>Usage</label>
