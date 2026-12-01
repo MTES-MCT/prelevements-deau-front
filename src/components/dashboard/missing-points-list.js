@@ -4,6 +4,7 @@ import {useEffect, useRef, useState, useTransition} from 'react'
 import {useRouter} from 'next/navigation'
 import {Button} from '@codegouvfr/react-dsfr/Button'
 
+import MissingPointsPeriodFilter from '@/components/dashboard/missing-points-period-filter.js'
 import MissingPointsTable from '@/components/dashboard/missing-points-table.js'
 import {DeclarationResultsToolbar, DeclarationsPagination} from '@/components/declarations/declaration-pagination.js'
 import {buildMissingPointsSearch, MISSING_POINT_SEARCH_MAX_LENGTH} from '@/lib/dashboard-api.js'
@@ -11,7 +12,7 @@ import {getUsageLabel} from '@/lib/water-uses.js'
 
 const listPath = '/tableau-de-bord/points-sans-declaration'
 
-export default function MissingPointsList({data, filters}) {
+export default function MissingPointsList({data, filters, latestPeriod}) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [query, setQuery] = useState(filters.q ?? '')
@@ -40,14 +41,19 @@ export default function MissingPointsList({data, filters}) {
   const changePage = page => navigate({page})
   const submit = event => {
     event.preventDefault()
-    navigate({q: query.trim(), usageId: usage, page: 1})
+    const values = new FormData(event.currentTarget)
+    const year = String(Number(values.get('periodYear'))).padStart(4, '0')
+    const part = values.get('periodPart')
+    if (!part) return
+    const period = `${year}-${filters.periodType === 'week' ? 'W' : ''}${part}`
+    navigate({period, q: query.trim(), usageId: usage, page: 1})
   }
 
   return <div className='flex flex-col gap-3'>
     <form className='border border-gray-200 bg-white px-4 py-3' aria-label='Filtres des points sans déclaration' onSubmit={submit}>
       <fieldset disabled={pending} className='m-0 min-w-0 border-0 p-0'>
         <legend className='sr-only'>Filtres des points sans déclaration</legend>
-        <div className='grid gap-3 md:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)] md:items-end'>
+        <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.15fr)_6.5rem_minmax(0,1.2fr)] sm:items-end'>
           <div className='fr-input-group fr-mb-0'>
             <label className='fr-label' htmlFor='missing-point-search'>Rechercher un point
               <span className='fr-hint-text'>Nom du point, commune, préleveur, établissement ou code comptage</span>
@@ -61,6 +67,7 @@ export default function MissingPointsList({data, filters}) {
               {(data.usageOptions ?? []).map(option => <option key={option.id} value={option.id}>{getUsageLabel(option)}</option>)}
             </select>
           </div>
+          <MissingPointsPeriodFilter key={currentHref} type={filters.periodType} period={filters.period} latestPeriod={latestPeriod} />
         </div>
         <div className='mt-3 flex flex-wrap gap-2'>
           <Button type='submit' size='small' iconId='fr-icon-search-line'>Rechercher</Button>

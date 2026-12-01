@@ -5,6 +5,7 @@ import MissingPointsList from '@/components/dashboard/missing-points-list.js'
 import {zoneTypePresentations} from '@/components/zones/zone-types.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
 import {buildMissingPointsSearch, normalizeMissingPointsQuery} from '@/lib/dashboard-api.js'
+import {currentMissingPointsPeriod} from '@/lib/missing-points-period.js'
 import {fetchJSON, withErrorHandling} from '@/server/api-wrapper.js'
 
 export const metadata = {title: 'Points sans déclaration'}
@@ -12,7 +13,10 @@ export const dynamic = 'force-dynamic'
 
 export default async function MissingPointsPage({searchParams}) {
   const {zoneId, zones, period, periodType, page, pageSize, q, usageId} = await searchParams
-  const scope = {zoneId, zoneCodes: typeof zones === 'string' ? zones.split(',') : [], period, periodType}
+  const granularity = periodType === 'week' ? 'week' : 'month'
+  const latestPeriod = currentMissingPointsPeriod(granularity)
+  const scope = {zoneId, zoneCodes: typeof zones === 'string' ? zones.split(',') : [],
+    period: typeof period === 'string' && period && period <= latestPeriod ? period : latestPeriod, periodType: granularity}
   const filters = {...scope, q: normalizeMissingPointsQuery(q), usageId}
   const search = buildMissingPointsSearch({...filters, page, pageSize})
   const result = await withErrorHandling(() => fetchJSON(`api/dashboard/missing-points${search}`))
@@ -30,7 +34,7 @@ export default async function MissingPointsPage({searchParams}) {
           </p>}
         </div>
         {result.success
-          ? <MissingPointsList filters={filters} data={data} />
+          ? <MissingPointsList filters={filters} data={data} latestPeriod={latestPeriod} />
           : <Alert severity='error' title='Liste indisponible' description={result.error || 'Impossible de charger les points sans déclaration.'} />}
       </div>
     </main>
