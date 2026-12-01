@@ -613,38 +613,14 @@ test('un ancien lien agent conserve ses filtres statistiques et rouvre le mandat
   await expect(page.locator('#withdrawn-year')).toHaveValue('2025')
 })
 
-test('le bouton du tableau de données reste en place pendant le chargement de la courbe', async ({page, context}) => {
-  const chunk = getDynamicChunk('components/dashboard/dashboard-origin-volumes.js -> @/components/PrelevementsSeriesExplorer/chart-with-range-slider.js')
-  const downloading = Promise.withResolvers()
-  const release = Promise.withResolvers()
-  await page.route(chunk, async route => {
-    downloading.resolve()
-    await release.promise
-    await route.fallback()
-  })
+test('les valeurs des deux graphiques sont accessibles sans déplier de tableau', async ({page, context}) => {
+  await openDashboard(page, context, 'INSTRUCTOR', {origins: true})
   const comparison = page.getByRole('region', {name: 'Évolution des volumes par origine'})
-  const toggle = comparison.getByText('Afficher le tableau de données', {exact: true})
-  const table = comparison.getByRole('table', {name: 'Volumes par origine'})
-  const offset = () => toggle.evaluate(element => element.getBoundingClientRect().top - element.closest('section').getBoundingClientRect().top)
-  let initialOffset
-  try {
-    await openDashboard(page, context, 'INSTRUCTOR', {origins: true})
-    await toggle.waitFor({state: 'attached'})
-    await page.evaluate(() => document.fonts.ready)
-    initialOffset = await offset()
-    await toggle.scrollIntoViewIfNeeded()
-    await downloading.promise
-    expect(Math.abs(await offset() - initialOffset)).toBeLessThanOrEqual(2)
-    await toggle.click()
-    await expect(table).toContainText('100')
-  } finally {
-    release.resolve()
-  }
-  await expect(comparison.getByRole('figure').locator('.MuiLineChart-mark').first()).toBeVisible()
-  expect(Math.abs(await offset() - initialOffset)).toBeLessThanOrEqual(2)
-  await expect(table).toBeVisible()
-  await toggle.click()
-  await expect(table).toBeHidden()
+  const monthly = page.getByRole('table', {name: 'Volumes prélevés par sous-usage'})
+  await expect(monthly).toContainText('Mois')
+  await expect(comparison.getByRole('table', {name: 'Volumes par origine'})).toContainText('100')
+  await expect(comparison.locator('summary')).toHaveCount(0)
+  await expect(monthly.locator('xpath=ancestor::details')).toHaveCount(0)
 })
 
 for (const role of ['INSTRUCTOR', 'DECLARANT']) {
@@ -662,11 +638,11 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     const lake = group.getByRole('checkbox', {name: 'Plan d’eau', exact: true})
     await expect(river).toBeChecked()
     await expect(lake).toBeChecked()
-    await page.getByText('Afficher le tableau de données', {exact: true}).last().click()
     const table = page.getByRole('table', {name: /Volumes par origine/i})
     await expect(table).toContainText('100')
     await expect(table).toContainText('80')
     const figure = page.getByRole('figure', {name: 'Évolution des volumes par origine'})
+    await group.scrollIntoViewIfNeeded()
     await expect(figure.locator('.MuiLineChart-mark[data-series="PLAN_EAU__plain"][data-index="0"]')).toBeVisible()
     await expect(table.getByRole('columnheader', {name: /total/i})).toHaveCount(0)
     await origin.selectOption('PLAN_EAU')
@@ -674,7 +650,6 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     await expect(river).toBeChecked()
     await page.getByRole('radio', {name: 'Rejets', exact: true}).click()
     await expect(page.getByRole('heading', {name: 'Volumes rejetés par sous-usage'})).toBeVisible()
-    await page.getByText('Afficher le tableau de données', {exact: true}).last().click()
     await expect(table).toContainText('25')
     await page.getByRole('radio', {name: 'Prélèvements', exact: true}).click()
     await expect(page.getByRole('heading', {name: 'Volumes prélevés par sous-usage'})).toBeVisible()
@@ -688,8 +663,7 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     await river.check()
     await expect(page.getByText('Volumes journaliers.', {exact: true})).toBeVisible()
     await expect(figure.locator('.MuiLineChart-mark[data-series="COURS_EAU__plain"][data-index="0"]')).toBeVisible()
-    await page.getByText('Afficher le tableau de données', {exact: true}).last().click()
-    await expect(table.getByRole('cell', {name: /^0(?:\s*m³)?$/})).toBeVisible()
+    await expect(table.getByRole('cell', {name: /^0(?:\s*m³)?$/})).toHaveCount(1)
     await year.selectOption('2024')
     await expect(year).toHaveValue('2024')
     if (role === 'INSTRUCTOR') {

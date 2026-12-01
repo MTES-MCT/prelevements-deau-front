@@ -75,8 +75,7 @@ function OriginComparison({origins, byOrigin, year, showChart}) {
                   ? 'Volumes mensuels. Le détail journalier est indisponible pour au moins une origine cochée sur cette période. Les valeurs couvrent chaque mois entier.'
                   : 'Volumes mensuels. Resserrez la période à 31 jours ou moins pour consulter le détail journalier disponible.'}
               </p>
-              {/* Keep the table control below both the 360 px plot and its range controls
-                  while the renderer is downloading or initializing. */}
+              {/* Reserve the height of the plot and slider while the chart loads. */}
               <div className='min-h-[calc(360px+10rem)] md:min-h-[calc(360px+8rem)]'>
                 {showChart ? (
                   <ChartWithRangeSlider
@@ -104,21 +103,18 @@ function OriginComparison({origins, byOrigin, year, showChart}) {
                   </ul>
                 </div>
               )}
-              <details className='mt-4'>
-                <summary className='cursor-pointer text-[#000091]'>Afficher le tableau de données</summary>
-                <div className='fr-table fr-table--bordered mt-2 overflow-x-auto'>
-                  <table>
-                    <caption className='sr-only'>Volumes par origine</caption>
-                    <thead><tr><th scope='col'>Période</th>{visible.map(item => <th key={item.code} scope='col'>{item.label} (m³)</th>)}</tr></thead>
-                    <tbody>{view.periods.map((date, i) => (
-                      <tr key={date.getTime()}>
-                        <th scope='row'>{(view.daily ? dayFormat : monthFormat).format(date)}</th>
-                        {view.series.map(({id, data}) => <td key={id}>{data[i].y === null ? 'Sans donnée' : volumeFormat.format(data[i].y)}</td>)}
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              </details>
+              <div className='sr-only'>
+                <table>
+                  <caption>Volumes par origine</caption>
+                  <thead><tr><th scope='col'>Période</th>{visible.map(item => <th key={item.code} scope='col'>{item.label} (m³)</th>)}</tr></thead>
+                  <tbody>{view.periods.map((date, i) => (
+                    <tr key={date.getTime()}>
+                      <th scope='row'>{(view.daily ? dayFormat : monthFormat).format(date)}</th>
+                      {view.series.map(({id, data}) => <td key={id}>{data[i].y === null ? 'Sans donnée' : volumeFormat.format(data[i].y)}</td>)}
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
             </>
           )}
     </section>
