@@ -89,12 +89,13 @@ test('le cookie reste compact même avec de nombreux préleveurs accessibles', a
 test.serial('la rotation vérifie le nouveau jeton auprès de l’API et remplace identité et indicateurs', async t => {
   const originalFetch = globalThis.fetch
   t.teardown(() => { globalThis.fetch = originalFetch })
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString()
   const requests = []
   globalThis.fetch = async (_url, options) => {
     requests.push(options.headers.Authorization)
     return Response.json({
       role: 'DECLARANT', user: {id: 'new-profile', socialReason: 'Nouvel établissement', siret: '12345678900012', declarantRole: 'PRELEVEUR'},
-      preleveurProfiles: {enabled: true, selectionRequired: false}, expiresAt: '2026-12-01T00:00:00Z'
+      preleveurProfiles: {enabled: true, selectionRequired: false}, expiresAt
     })
   }
   const token = await authOptions.callbacks.jwt({
@@ -111,7 +112,7 @@ test.serial('la rotation vérifie le nouveau jeton auprès de l’API et remplac
   t.is(session.user.socialReason, 'Nouvel établissement')
   t.is(session.user.siret, '12345678900012')
   t.deepEqual(token.preleveurProfiles, {enabled: true, selectionRequired: false})
-  t.is(token.apiExpiresAt, '2026-12-01T00:00:00Z')
+  t.is(token.apiExpiresAt, expiresAt)
 })
 
 test.serial('un rafraîchissement sans option multi-préleveur supprime les anciens indicateurs', async t => {
