@@ -21,11 +21,8 @@ import DeferredRender from '@/components/ui/deferred-render.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
 import {ZONE_ICONS} from '@/components/zones/zone-icons.js'
 import {zoneTypePresentations} from '@/components/zones/zone-types.js'
-import {
-  getDeclarationsURL,
-  getMyDeclarationsURL,
-  getPointsPrelevementURL
-} from '@/lib/urls.js'
+import {getPointsPrelevementURL} from '@/lib/urls.js'
+import {buildMissingPointsSearch} from '@/lib/dashboard-api.js'
 import {
   getUsageColor,
   getUsageLabel,
@@ -277,10 +274,8 @@ function getDashboardVariant(user, dashboard) {
   }
 }
 
-function getDashboardLinks({isDeclarant, isPreleveurDeclarant}) {
+function getDashboardLinks({isPreleveurDeclarant}) {
   return {
-    declarationsURL: isDeclarant ? getMyDeclarationsURL() : getDeclarationsURL(),
-    declarationsURLLabel: isDeclarant ? 'Accéder au suivi' : 'Accéder à la page',
     pointsLegendLabel: isPreleveurDeclarant ? 'Mes points de prélèvement' : 'Points de prélèvement',
     pointsSectionTitle: isPreleveurDeclarant
       ? 'Mes points de prélèvement'
@@ -471,28 +466,19 @@ const DeclarantSeriesSection = ({
 
 const RegisteredPrelevementsSection = ({
   className = 'mt-6',
-  declarationsURL,
-  declarationsURLLabel,
+  data,
+  missingListHref,
   isLoading,
   onPeriodChange,
   onPeriodTypeChange,
   periodOptions,
   registeredPrelevementsByUsage,
   selectedPeriod,
-  selectedPeriodType,
-  showReminder,
-  title = 'Prélèvements enregistrés sur Partageons l’Eau'
+  selectedPeriodType
 }) => (
   <section className={`border border-gray-200 bg-white p-5 md:p-6 ${className}`}>
     <div className='mb-5 flex flex-col gap-4 md:flex-row md:items-start md:justify-between'>
-      <div className='flex flex-wrap items-baseline gap-x-4 gap-y-1'>
-        <h3 className='fr-h3 fr-mb-0'>
-          {title}
-        </h3>
-        <Link className='fr-link text-sm' href={declarationsURL}>
-          {declarationsURLLabel}
-        </Link>
-      </div>
+      <h3 className='fr-h3 fr-mb-0'>Points de prélèvement et de rejet déclarés</h3>
 
       <div className='flex w-full flex-col gap-2 md:ml-auto md:w-auto md:flex-row md:items-start md:justify-end'>
         <SegmentedControl
@@ -532,67 +518,36 @@ const RegisteredPrelevementsSection = ({
     </div>
 
     {registeredPrelevementsByUsage.length > 0 ? (
-      <div className='grid gap-4 md:grid-cols-2'>
-        {registeredPrelevementsByUsage.map(item => {
-          const usageColor = getUsageColor(item.usage)
-          const usageLabel = getUsageLabel(item.usage)
-          const progress = getDeclarationProgress(item)
-
-          return (
-            <article
-              key={item.usage.id ?? item.usage.code}
-              className='flex min-h-[190px] flex-col border border-gray-200 p-3'
-            >
-              <div
-                aria-label={`${progress} % des points ont fait l'objet d'une déclaration`}
-                className='h-4 w-full bg-gray-200'
-                role='img'
-              >
-                <div
-                  className='h-full'
-                  style={{
-                    backgroundColor: usageColor,
-                    backgroundImage: 'repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.45) 0, rgba(255, 255, 255, 0.45) 5px, transparent 5px, transparent 10px)',
-                    width: `${progress}%`
-                  }}
-                />
-              </div>
-
-              <h3 className='fr-mb-2v mt-3 flex items-center gap-2 text-lg font-semibold'>
-                <span
-                  aria-hidden='true'
-                  className='block h-3 w-3 shrink-0 rounded-full'
-                  style={{backgroundColor: usageColor}}
-                />
-                {usageLabel}
-              </h3>
-
-              <div className='flex flex-col gap-1 text-xs text-gray-700'>
-                <p className='fr-mb-0 flex items-baseline justify-between gap-4'>
-                  <span>Points ayant fait l&apos;objet d&apos;une déclaration</span>
-                  <strong className='shrink-0 tabular-nums'>{item.declaredPointsCount}</strong>
-                </p>
-                <p className='fr-mb-0 flex items-baseline justify-between gap-4'>
-                  <span>Points n&apos;ayant pas fait l&apos;objet d&apos;une déclaration</span>
-                  <strong className='shrink-0 tabular-nums'>{item.missingPointsCount}</strong>
-                </p>
-              </div>
-
-              {showReminder && (
-                <div className='mt-auto pt-3'>
-                  <div className='w-fit border border-gray-200 bg-gray-100 px-3 py-2 text-xs text-gray-500'>
-                    À venir, relancer les préleveurs en retard
-                  </div>
-                </div>
-              )}
-            </article>
-          )
-        })}
-      </div>
+      <>
+        {Number.isInteger(data.totalPointsCount) && (
+          <p className='flex flex-wrap items-baseline gap-x-3 border-b border-gray-200 pb-4'>
+            <strong className='text-3xl tabular-nums'>{getDeclarationProgress(data)} %</strong>
+            <span>des points ont été déclarés sur Partageons l’Eau · <strong>{formatCount(data.declaredPointsCount, 'point', 'points')} sur {data.totalPointsCount}</strong></span>
+          </p>
+        )}
+        <ul className='m-0 list-none space-y-3 p-0'>
+          {registeredPrelevementsByUsage.map(item => (
+            <li className='grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 md:grid-cols-[minmax(8rem,1fr)_2fr_auto_auto]' key={item.usage.id}>
+              <span>{getUsageLabel(item.usage)}</span>
+              <span aria-hidden='true' className='col-span-2 row-start-2 h-2 overflow-hidden rounded-full bg-gray-200 md:col-span-1 md:col-start-2 md:row-start-auto'>
+                <span className='block h-full rounded-full' style={{backgroundColor: getUsageColor(item.usage), width: `${getDeclarationProgress(item)}%`}} />
+              </span>
+              <strong className='text-right tabular-nums'>{getDeclarationProgress(item)} %</strong>
+              <span className='col-span-2 text-sm text-gray-600 md:col-span-1'>{formatCount(item.declaredPointsCount, 'point', 'points')} sur {item.totalPointsCount}</span>
+            </li>
+          ))}
+        </ul>
+        {Number.isInteger(data.missingPointsCount) && (
+          <p className='mb-0 mt-5'>
+            {formatCount(data.missingPointsCount, 'point sans déclaration', 'points sans déclaration')}
+            {data.canListMissingPoints && data.missingPointsCount > 0 && (
+              <> · <Link className='fr-link' href={missingListHref} prefetch={false}>Voir la liste</Link></>
+            )}
+          </p>
+        )}
+      </>
     ) : (
-      <p className='fr-text--sm fr-mb-0 text-gray-600'>
-        Aucun prélèvement enregistré pour les zones sélectionnées.
-      </p>
+      <p className='fr-text--sm fr-mb-0'>Aucun point à comptabiliser sur ce territoire.</p>
     )}
   </section>
 )
@@ -715,8 +670,6 @@ const DashboardPage = ({
   } = getDashboardVariant(user, dashboard)
   const greetingName = getGreetingName(user)
   const {
-    declarationsURL,
-    declarationsURLLabel,
     pointsLegendLabel,
     pointsSectionTitle,
     pointsURL
@@ -1059,15 +1012,15 @@ const DashboardPage = ({
     <>
       <RegisteredPrelevementsSection
         className={isDeclarant ? 'mt-0' : 'mt-6'}
-        declarationsURL={declarationsURL}
-        declarationsURLLabel={declarationsURLLabel}
+        data={registeredPrelevements}
+        missingListHref={'/tableau-de-bord/points-sans-declaration' + buildMissingPointsSearch({
+          ...selectionFilters(dashboard, multiZone), periodType: selectedPeriodType, period: selectedPeriod
+        })}
         isLoading={isTerritoryLoading}
         periodOptions={periodOptions}
         registeredPrelevementsByUsage={registeredPrelevementsByUsage}
         selectedPeriod={selectedPeriod}
         selectedPeriodType={selectedPeriodType}
-        showReminder={!isPreleveurDeclarant}
-        title={isDeclarant ? 'Prélèvements déclarés' : undefined}
         onPeriodChange={handlePeriodChange}
         onPeriodTypeChange={handlePeriodTypeChange}
       />
@@ -1075,6 +1028,8 @@ const DashboardPage = ({
         <DashboardOriginVolumes
           key={multiZone ? JSON.stringify(selectedZoneCodes) : selectedZoneId}
           data={volumesByUsage}
+          zones={zones}
+          pageZoneId={selectedZoneId ?? (selectedZoneCodes.length === 1 ? zones.find(zone => zone.code === selectedZoneCodes[0])?.id : null)}
           isLoading={isTerritoryLoading}
           onFlowChange={flowType => reloadDashboard({flowType, origin: 'auto', sections: ['volumesByUsage']})}
           onOriginChange={origin => reloadDashboard({origin, sections: ['volumesByUsage']})}
