@@ -216,6 +216,7 @@ function getRowState(rows, pointId) {
   return {
     value: row.value ?? row.index ?? '',
     valueDrafts: row.valueDrafts,
+    removed: row.removed ?? false,
     usageId: row.usageId ?? '',
     usageName: row.usageName ?? '',
     usageSearch: row.usageSearch
@@ -929,6 +930,11 @@ const QuickDeclarationEntryRow = ({
       </div>
       {correction && (
         <div className='flex flex-wrap items-center justify-end gap-1 md:flex-col md:items-end'>
+          {original && correction.originalType !== measurementType && !row.removed && (
+            <Button type='button' size='small' priority='tertiary no outline' disabled={inputsDisabled}
+              nativeButtonProps={{'aria-label': `Retirer la ligne de ${correction.label}`}}
+              onClick={() => updateRow(pointId, {value: '', removed: true})}>Retirer la ligne</Button>
+          )}
           {badge && <span className={classNames('fr-badge fr-badge--sm fr-badge--no-icon', MEASURE_BADGE_CLASSES[badge])}>{badge}</span>}
           <Button
             type='button'
@@ -1386,7 +1392,7 @@ const QuickDeclarationForm = ({
     )
     const value = normalizeNumberInput(event.target.value)
 
-    updateRow(pointId, {value})
+    updateRow(pointId, {value, removed: false})
 
     requestAnimationFrame(() => {
       const input = inputRefs.current[pointId]
@@ -1402,7 +1408,7 @@ const QuickDeclarationForm = ({
 
   const {entries, validationErrors, correctionDraft} = useMemo(() => {
     if (correction) {
-      const fixedRows = entryPoints.map(point => ({...point, value: getRowState(rows, getPointId(point)).value}))
+      const fixedRows = entryPoints.map(point => ({...point, value: getRowState(rows, getPointId(point)).value, removed: getRowState(rows, getPointId(point)).removed}))
       const draft = buildQuickEditorDraft(declaration, fixedRows, measurementType, {readingDate, periodStartDate, periodEndDate}, maxReadingDate)
       return {entries: draft.payload?.entries ?? [], validationErrors: draft.errors, correctionDraft: draft}
     }
@@ -1553,7 +1559,7 @@ const QuickDeclarationForm = ({
             <QuickDeclarationToolbar
               availablePreleveurs={availablePreleveurs}
               inputsDisabled={inputsDisabled}
-              disableDates={inputsDisabled || (Boolean(correction) && !hasAnyValue)}
+              disableDates={inputsDisabled || (Boolean(correction) && !isConverting && !hasAnyValue)}
               dateHint={dateHint}
               isUsageNameSaving={isUsageNameSaving}
               maxReadingDate={maxReadingDate}
@@ -1572,7 +1578,9 @@ const QuickDeclarationForm = ({
 
             {isConverting && (
               <Alert className='fr-mb-2w' severity='info' title='Changement de type pour toute la déclaration'
-                description='Les chiffres sont repris pour chaque point. Vérifiez les valeurs et choisissez la date ou la période commune.' />
+                description={measurementType === 'INDEX'
+                  ? 'Indiquez la date du relevé et saisissez le chiffre lu sur chaque compteur. Les volumes saisis dans cette déclaration seront retirés.'
+                  : 'Choisissez la période et saisissez le volume de chaque point. Les index de cette déclaration seront retirés.'} />
             )}
             <QuickDeclarationStatusAlerts
               context={context}

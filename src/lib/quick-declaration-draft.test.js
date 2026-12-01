@@ -71,7 +71,7 @@ test('le badge signale les ajouts, retraits, conversions et vraies modifications
   t.is(getQuickMeasureBadge(original, {...row, value: '0'}, 'VOLUME', 'VOLUME'), 'Modifié')
   t.is(getQuickMeasureBadge(original, row, 'VOLUME', 'INDEX'), 'Modifié')
   t.is(getQuickMeasureBadge(original, {...row, removed: true}, 'INDEX', 'VOLUME'), 'Supprimé')
-  t.is(getQuickMeasureBadge(original, {...row, value: ''}, 'VOLUME', 'INDEX'), 'Supprimé')
+  t.is(getQuickMeasureBadge(original, {...row, value: ''}, 'VOLUME', 'INDEX'), 'À renseigner')
 })
 
 test('une seule date modifiée déplace tous les index, garde les zéros et produit un nouveau brouillon de vérification', t => {
@@ -235,6 +235,7 @@ test('convertir préserve les brouillons de chaque type, y compris un ajout à z
   const dates = {...getQuickEditorInitialDates(declaration).dates, readingDate: '2026-01-16'}
   const converted = rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME'))
   t.is(build(declaration, converted, 'VOLUME', dates).payload, null)
+  converted[0].value = '10'
   converted[2].value = '0'
   Object.assign(dates, {periodStartDate: '2026-01-05', periodEndDate: '2026-01-07'})
   const {payload, reviewEntries} = build(declaration, converted, 'VOLUME', dates)
@@ -256,6 +257,7 @@ test('une déclaration en volumes convertie en index utilise une seule nouvelle 
   const rows = createQuickEditorRows(volumes).map(row => switchQuickRowValue(row, 'VOLUME', 'INDEX'))
   const dates = getQuickEditorInitialDates(volumes).dates
   t.is(build(volumes, rows, 'INDEX', dates).payload, null)
+  rows.forEach((row, i) => { row.value = String(25 + i) })
   const {payload, reviewEntries} = build(volumes, rows, 'INDEX', {...dates, readingDate: '2026-01-18'})
   t.is(payload.readingDate, '2026-01-18')
   t.false(Object.hasOwn(payload, 'periodEndDate'))
@@ -264,14 +266,14 @@ test('une déclaration en volumes convertie en index utilise une seule nouvelle 
   ])
 })
 
-test('vider une ligne au clavier puis changer de type efface tous ses brouillons, dans les deux sens', t => {
+test('chaque type conserve son propre brouillon, une valeur doit être ressaisie lors de la conversion', t => {
   for (const [from, to] of [['INDEX', 'VOLUME'], ['VOLUME', 'INDEX']]) {
     const switched = switchQuickRowValue({...otherCounting, value: '20'}, from, to)
     const cleared = switchQuickRowValue({...switched, value: ''}, to, from)
-    t.is(cleared.value, '')
-    t.false(hasQuickEditorMeasure(cleared))
+    t.is(switched.value, '')
+    t.is(cleared.value, '20')
+    t.true(hasQuickEditorMeasure(cleared))
     t.is(switchQuickRowValue(cleared, from, to).value, '')
-    // A later value starts a new measurement and is carried across, including zero.
-    t.is(switchQuickRowValue({...cleared, value: '0'}, from, to).value, '0')
+    t.is(switchQuickRowValue({...cleared, value: '0'}, from, to).value, '')
   }
 })
