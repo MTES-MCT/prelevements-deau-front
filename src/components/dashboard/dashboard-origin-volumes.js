@@ -96,21 +96,18 @@ function OriginComparison({origins, byOrigin, year}) {
                   </ul>
                 </div>
               )}
-              <details className='mt-4'>
-                <summary className='cursor-pointer text-[#000091]'>Afficher le tableau de données</summary>
-                <div className='fr-table fr-table--bordered mt-2 overflow-x-auto'>
-                  <table>
-                    <caption className='sr-only'>Volumes par origine</caption>
-                    <thead><tr><th scope='col'>Période</th>{visible.map(item => <th key={item.code} scope='col'>{item.label} (m³)</th>)}</tr></thead>
-                    <tbody>{view.periods.map((date, i) => (
-                      <tr key={date.getTime()}>
-                        <th scope='row'>{(view.daily ? dayFormat : monthFormat).format(date)}</th>
-                        {view.series.map(({id, data}) => <td key={id}>{data[i].y === null ? 'Sans donnée' : volumeFormat.format(data[i].y)}</td>)}
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              </details>
+              <div className='sr-only'>
+                <table>
+                  <caption className='sr-only'>Volumes par origine</caption>
+                  <thead><tr><th scope='col'>Période</th>{visible.map(item => <th key={item.code} scope='col'>{item.label} (m³)</th>)}</tr></thead>
+                  <tbody>{view.periods.map((date, i) => (
+                    <tr key={date.getTime()}>
+                      <th scope='row'>{(view.daily ? dayFormat : monthFormat).format(date)}</th>
+                      {view.series.map(({id, data}) => <td key={id}>{data[i].y === null ? 'Sans donnée' : volumeFormat.format(data[i].y)}</td>)}
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
             </>
           )}
     </section>

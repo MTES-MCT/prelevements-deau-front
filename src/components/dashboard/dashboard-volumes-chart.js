@@ -519,26 +519,23 @@ const DashboardVolumesChart = ({
         )}
       </div>
       {filterControls && months.length > 0 && (
-        <details className='mt-4'>
-          <summary className='cursor-pointer text-[#000091]'>Afficher les volumes mensuels par sous-usage</summary>
-          <div className='fr-table fr-table--bordered mt-2 overflow-x-auto'>
-            <table>
-              <caption className='sr-only'>{title}</caption>
-              <thead><tr><th scope='col'>Mois</th>{shownUsages.map(item => (
-                <th key={getUsageId(item.usage)} scope='col'>{getUsageLabel(item.usage)}</th>
-              ))}</tr></thead>
-              <tbody>{months.map(month => (
-                <tr key={month.monthKey}>
-                  <th scope='row'>{month.shortLabel}</th>
-                  {shownUsages.map(({usage}) => {
-                    const reading = month.usages?.find(item => getUsageId(item.usage) === getUsageId(usage))
-                    return <td key={getUsageId(usage)}>{reading ? formatExactVolume(reading.volume) : 'Sans donnée'}</td>
-                  })}
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        </details>
+        <div className='sr-only'>
+          <table>
+            <caption className='sr-only'>{title}</caption>
+            <thead><tr><th scope='col'>Mois</th>{shownUsages.map(item => (
+              <th key={getUsageId(item.usage)} scope='col'>{getUsageLabel(item.usage)}</th>
+            ))}</tr></thead>
+            <tbody>{months.map(month => (
+              <tr key={month.monthKey}>
+                <th scope='row'>{month.shortLabel}</th>
+                {shownUsages.map(({usage}) => {
+                  const reading = month.usages?.find(item => getUsageId(item.usage) === getUsageId(usage))
+                  return <td key={getUsageId(usage)}>{reading ? formatExactVolume(reading.volume) : 'Sans donnée'}</td>
+                })}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
       )}
     </section>
   )
