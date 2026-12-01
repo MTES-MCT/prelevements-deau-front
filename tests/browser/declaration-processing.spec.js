@@ -132,3 +132,23 @@ test('un fichier consultable déposé par un autre déclarant ne propose pas de 
   await expect(page.getByRole('link', {name: 'declaration-synthetique.xlsx'})).toBeVisible()
   await expect(page.getByRole('button', {name: 'Supprimer ma déclaration'})).toHaveCount(0)
 })
+
+test('le bouton de suppression attend la modale, même quand les scripts sont chargés en retard', async ({page, context}) => {
+  await authenticate(context, 'DECLARANT', 'withdrawal-file')
+  let releaseScripts
+  const delayed = new Promise(resolve => { releaseScripts = resolve })
+  await page.route(`${frontUrl}/_next/static/**`, async route => {
+    if (route.request().resourceType() === 'script') await delayed
+    await route.fallback()
+  })
+  const trigger = page.getByRole('button', {name: 'Supprimer ma déclaration'})
+  try {
+    await page.goto(frontUrl + declarationPath('DECLARANT'), {waitUntil: 'commit'})
+    await expect(trigger).toBeVisible()
+    await expect(trigger).toBeDisabled()
+  } finally {
+    releaseScripts()
+  }
+  await trigger.click()
+  await expect(page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'}).getByText('declaration-synthetique.xlsx')).toBeVisible()
+})
