@@ -1,45 +1,15 @@
 'use client'
 
 import {useEffect, useRef, useState, useTransition} from 'react'
-import Link from 'next/link'
 import {useRouter} from 'next/navigation'
 import {Button} from '@codegouvfr/react-dsfr/Button'
 
+import MissingPointsTable from '@/components/dashboard/missing-points-table.js'
 import {DeclarationResultsToolbar, DeclarationsPagination} from '@/components/declarations/declaration-pagination.js'
 import {buildMissingPointsSearch, MISSING_POINT_SEARCH_MAX_LENGTH} from '@/lib/dashboard-api.js'
-import {getPointFlowTypeLabel} from '@/lib/point-flow-types.js'
-import {getPointPrelevementURL} from '@/lib/urls.js'
 import {getUsageLabel} from '@/lib/water-uses.js'
 
 const listPath = '/tableau-de-bord/points-sans-declaration'
-const grid = 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,.9fr)_minmax(0,1.4fr)_minmax(0,.9fr)]'
-
-function Establishments({items = []}) {
-  if (!items.length) return '—'
-  return <ul className='m-0 list-none space-y-1 p-0'>
-    {items.map(({name, countingCodes = []}, i) => <li className='p-0' key={i}>
-      {name && <span>{name}</span>}
-      {countingCodes.length > 0 && <span className='block text-xs text-gray-600'>
-        {countingCodes.length === 1 ? 'Code comptage' : 'Codes comptage'} · {countingCodes.join(', ')}
-      </span>}
-    </li>)}
-  </ul>
-}
-
-function PointRow({point, returnTo}) {
-  const name = point.name || 'Point sans nom'
-  return <li className={`grid gap-1.5 px-4 py-3 text-sm text-gray-900 md:gap-4 ${grid}`}>
-    <div className='min-w-0 break-words'>
-      {point.canReadDetail === true
-        ? <Link className='fr-link font-semibold' href={getPointPrelevementURL(point, {searchParams: {returnTo}})} prefetch={false}>{name}</Link>
-        : <strong>{name}</strong>}
-      <span className='block text-xs text-gray-600'>{getPointFlowTypeLabel(point)}</span>
-    </div>
-    <div className='min-w-0 break-words'><span className='text-gray-600 md:sr-only'>Commune · </span>{point.communeName || '—'}</div>
-    <div className='min-w-0 break-words'><span className='text-gray-600 md:sr-only'>Préleveurs et établissements</span><Establishments items={point.establishments} /></div>
-    <div className='min-w-0 break-words'><span className='text-gray-600 md:sr-only'>Usage · </span>{point.usages?.map(getUsageLabel).join(' · ') || '—'}</div>
-  </li>
-}
 
 export default function MissingPointsList({data, filters}) {
   const router = useRouter()
@@ -108,14 +78,7 @@ export default function MissingPointsList({data, filters}) {
         itemLabel='point' paginationLabel='Pagination des points' />
       {pending ? <p className='border border-gray-200 bg-white p-5 text-sm' role='status'>Chargement des points…</p>
         : total > 0 ? (
-          <div className='border border-gray-300 bg-white'>
-            <div aria-hidden='true' className={`hidden gap-4 border-b border-gray-200 bg-gray-50 px-4 py-2 text-xs font-semibold uppercase text-gray-600 md:grid ${grid}`}>
-              <span>Point</span><span>Commune</span><span>Préleveurs et établissements</span><span>Usage</span>
-            </div>
-            <ul className='m-0 list-none divide-y divide-gray-200 p-0' aria-label='Points sans déclaration'>
-              {data.points.map(point => <PointRow key={point.id} point={point} returnTo={currentHref} />)}
-            </ul>
-          </div>
+          <MissingPointsTable points={data.points} returnTo={currentHref} />
         ) : <p ref={emptyRef} tabIndex={-1} className='border border-gray-200 bg-white p-5 text-sm' role='status'>
           {data.unfilteredTotal ? 'Aucun point ne correspond à ces filtres.' : 'Aucun point sans déclaration pour cette période et ce territoire.'}
         </p>}
