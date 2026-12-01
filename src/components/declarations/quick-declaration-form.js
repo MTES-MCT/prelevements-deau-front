@@ -938,7 +938,7 @@ const QuickDeclarationEntryRow = ({
           {badge && <span className={classNames('fr-badge fr-badge--sm fr-badge--no-icon', MEASURE_BADGE_CLASSES[badge])}>{badge}</span>}
           <Button
             type='button'
-            className={isEditingMeasure && badge ? 'fr-hidden' : 'shrink-0'}
+            className={classNames('shrink-0', isEditingMeasure && badge && 'invisible')}
             size='small'
             priority='tertiary no outline'
             iconId='fr-icon-edit-line'
