@@ -57,6 +57,21 @@ export function getPointPrelevementURL(point, {edit = false, searchParams = {}} 
   return query.size ? `${pathname}?${query}` : pathname
 }
 
+const missingPointsPath = '/tableau-de-bord/points-sans-declaration'
+const missingPointFilters = new Set(['zoneId', 'zones', 'periodType', 'period', 'q', 'usageId', 'page', 'pageSize'])
+
+export function getMissingPointsReturnURL(value) {
+  if (value === missingPointsPath) return missingPointsPath
+  const prefix = missingPointsPath + '?'
+  if (typeof value !== 'string' || !value.startsWith(prefix)) return null
+
+  const filters = new URLSearchParams()
+  for (const [key, val] of new URLSearchParams(value.slice(prefix.length))) {
+    if (missingPointFilters.has(key)) filters.set(key, val)
+  }
+  return filters.size ? `${missingPointsPath}?${filters}` : missingPointsPath
+}
+
 export function getNewExploitationURL(params) {
   const url = '/exploitations/new'
   if (params) {

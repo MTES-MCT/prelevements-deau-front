@@ -1,6 +1,7 @@
 import {Suspense} from 'react'
 
 import {Alert} from '@codegouvfr/react-dsfr/Alert'
+import Link from 'next/link'
 import {notFound, redirect} from 'next/navigation'
 
 import {buildPageTitle} from '@/app/metadata-utils.js'
@@ -11,7 +12,7 @@ import PointLocalisation from '@/components/points-prelevement/point-localisatio
 import SeriesOptionsLoader from '@/components/points-prelevement/series-options-loader.js'
 import ResourceDeleteAction from '@/components/ui/resource-delete-action.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
-import {getNewExploitationURL, getPointPrelevementURL} from '@/lib/urls.js'
+import {getMissingPointsReturnURL, getNewExploitationURL, getPointPrelevementURL} from '@/lib/urls.js'
 import {getPointPrelevementAction, getExploitationsByPointIdAction} from '@/server/actions/points-prelevement.js'
 import {getCurrentSessionInfo} from '@/server/actions/user.js'
 import {getMyCollectorPointManagementAction} from '@/server/actions/collector-points.js'
@@ -73,6 +74,7 @@ const Page = async ({params, searchParams}) => {
     redirect(getPointPrelevementURL(pointPrelevement, {searchParams: await searchParams}))
   }
 
+  const returnTo = getMissingPointsReturnURL((await searchParams)?.returnTo)
   const permissions = new Set(pointPrelevement.right?.permissions || [])
   const can = permission => role === 'ADMIN'
     || (role === 'INSTRUCTOR' && permissions.has(permission))
@@ -89,6 +91,11 @@ const Page = async ({params, searchParams}) => {
       <StartDsfrOnHydration />
 
       <div className='flex flex-col gap-8 mb-16'>
+        {returnTo && (
+          <Link className='fr-link fr-icon-arrow-left-line fr-link--icon-left self-start' href={returnTo} prefetch={false}>
+            Retour aux points sans déclaration
+          </Link>
+        )}
         <PointIdentification
           pointPrelevement={pointPrelevement}
           preferUsageName={preferUsageName}

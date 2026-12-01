@@ -4,12 +4,13 @@ import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {runInNewContext} from 'node:vm'
 
+import {getMissingPointsReturnURL} from '../../../lib/urls.js'
 import test from 'ava'
 import {transformSync} from 'next/dist/build/swc/index.js'
 
 const require = createRequire(import.meta.url)
 
-function harness({role = 'INSTRUCTOR', permissions = ['exploitation.list'], exploitations = Promise.resolve({success: true, data: []}), pointId = 'point', collectorRight = {}} = {}) {
+function harness({role = 'INSTRUCTOR', permissions = ['exploitation.list'], exploitations = Promise.resolve({success: true, data: []}), pointId = 'point', collectorRight = {}, searchParams = {}} = {}) {
   const calls = []
   const components = new Map()
   const componentRequire = specifier => {
@@ -25,7 +26,7 @@ function harness({role = 'INSTRUCTOR', permissions = ['exploitation.list'], expl
     if (specifier === '@/server/actions/user.js') return {getCurrentSessionInfo: async () => ({data: {role, declarantRole: collectorRight.editScope === 'COLLECTOR' ? 'COLLECTEUR' : undefined}})}
     if (specifier === '@/server/actions/collector-points.js') return {getMyCollectorPointManagementAction: async () => ({success: true, data: {enabled: true}})}
     if (specifier === '@/server/actions/audit-events.js') return {getResourceAuditHistoryAction: async () => ({success: false})}
-    if (specifier === '@/lib/urls.js') return {getNewExploitationURL: ({idPoint}) => `/exploitations/new?point=${idPoint}`, getPointPrelevementURL: point => `/points-prelevement/${point.id}`}
+    if (specifier === '@/lib/urls.js') return {getMissingPointsReturnURL, getNewExploitationURL: ({idPoint}) => `/exploitations/new?point=${idPoint}`, getPointPrelevementURL: point => `/points-prelevement/${point.id}`}
     if (specifier === '@/utils/point-prelevement.js') return {getPointPrelevementLabel: () => 'Point'}
     if (specifier === '@/app/metadata-utils.js') return {buildPageTitle: () => ({title: 'Point'})}
     if (specifier === '@/dsfr-bootstrap/index.js') return {StartDsfrOnHydration: () => null}
@@ -37,7 +38,7 @@ function harness({role = 'INSTRUCTOR', permissions = ['exploitation.list'], expl
   const {code} = transformSync(readFileSync(filename, 'utf8'), {filename: filename.pathname, jsc: {parser: {syntax: 'ecmascript', jsx: true}, transform: {react: {runtime: 'automatic'}}, target: 'es2022'}, module: {type: 'commonjs'}})
   const compiled = {exports: {}}
   runInNewContext('(function(require, module, exports) {' + code + '\n})', {})(componentRequire, compiled, compiled.exports)
-  return {calls, components, page: () => compiled.exports.default({params: Promise.resolve({id: 'point'}), searchParams: Promise.resolve({})})}
+  return {calls, components, page: () => compiled.exports.default({params: Promise.resolve({id: 'point'}), searchParams: Promise.resolve(searchParams)})}
 }
 
 function elements(element) {
@@ -129,4 +130,13 @@ test('une capacité collecteur ouvre la création ciblée sans droit agent', asy
   const list = rendered.find(element => element.type === flow.components.get('@/components/exploitations/exploitations-list.js'))
   t.true(list.props.canCreate)
   t.is(list.props.createHref, '/exploitations/new?point=point')
+})
+
+test('depuis une liste filtrée, la fiche propose le retour à la même page', async t => {
+  const returnTo = '/tableau-de-bord/points-sans-declaration?period=2026-10&q=Moulin&page=3'
+  const fromList = await harness({searchParams: {returnTo}}).page()
+  const back = elements(fromList).find(element => element.props.children === 'Retour aux points sans déclaration')
+  t.is(back.props.href, returnTo)
+  const direct = await harness().page()
+  t.false(elements(direct).some(element => element.props.children === 'Retour aux points sans déclaration'))
 })
