@@ -15,6 +15,8 @@ const listPath = '/tableau-de-bord/points-sans-declaration'
 export default function MissingPointsList({data, filters, latestPeriod}) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
+  const [hydrated, setHydrated] = useState(false)
+  useEffect(() => { setHydrated(true) }, [])
   const [query, setQuery] = useState(filters.q ?? '')
   const [usage, setUsage] = useState(filters.usageId ?? '')
   const [knownUsages, setKnownUsages] = useState({})
@@ -63,7 +65,7 @@ export default function MissingPointsList({data, filters, latestPeriod}) {
 
   return <div className='flex flex-col gap-3'>
     <form className='border border-gray-200 bg-white px-4 py-3' aria-label='Filtres des points sans déclaration' onSubmit={submit}>
-      <fieldset disabled={pending} className='m-0 min-w-0 border-0 p-0'>
+      <fieldset disabled={pending || !hydrated} className='m-0 min-w-0 border-0 p-0'>
         <legend className='sr-only'>Filtres des points sans déclaration</legend>
         <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.15fr)_6.5rem_minmax(0,1.2fr)] sm:items-end'>
           <div className='fr-input-group fr-mb-0'>
