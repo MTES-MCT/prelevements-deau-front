@@ -506,8 +506,10 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     const menu = page.getByRole('button', {name: 'Menu', exact: true})
     if (await menu.isVisible()) await menu.click()
     await expect(page.getByRole('navigation', {name: 'Menu principal'}).getByRole('link', {name: 'Tableau de bord', exact: true})).toBeVisible()
-    expect((await requests(true)).filter(item => item.pathname.startsWith('/api/dashboard/') && item.parameters.scope !== 'activity')
-      .map(item => item.parameters.sections)).toEqual([role === 'INSTRUCTOR' ? 'context,metrics' : 'context'])
+    // During the redirect from /, WebKit can prefetch the page before the final document navigation.
+    const territoryReads = (await requests(true)).filter(item => item.pathname.startsWith('/api/dashboard/') && item.parameters.scope !== 'activity')
+    const sectionsRead = new Set(territoryReads.map(item => item.parameters.sections))
+    expect(sectionsRead).toEqual(new Set([role === 'INSTRUCTOR' ? 'context,metrics' : 'context']))
   })
 }
 
