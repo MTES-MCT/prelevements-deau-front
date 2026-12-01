@@ -6,7 +6,7 @@ import {useRouter} from 'next/navigation'
 import {Button} from '@codegouvfr/react-dsfr/Button'
 
 import {DeclarationResultsToolbar, DeclarationsPagination} from '@/components/declarations/declaration-pagination.js'
-import {buildMissingPointsSearch} from '@/lib/dashboard-api.js'
+import {buildMissingPointsSearch, MISSING_POINT_SEARCH_MAX_LENGTH} from '@/lib/dashboard-api.js'
 import {getPointFlowTypeLabel} from '@/lib/point-flow-types.js'
 import {getPointPrelevementURL} from '@/lib/urls.js'
 import {getUsageLabel} from '@/lib/water-uses.js'
@@ -82,7 +82,7 @@ export default function MissingPointsList({data, filters}) {
             <label className='fr-label' htmlFor='missing-point-search'>Rechercher un point
               <span className='fr-hint-text'>Nom du point, commune, préleveur, établissement ou code comptage</span>
             </label>
-            <input id='missing-point-search' className='fr-input' type='search' maxLength={200} value={query} onChange={event => setQuery(event.target.value)} />
+            <input id='missing-point-search' className='fr-input' type='search' maxLength={MISSING_POINT_SEARCH_MAX_LENGTH} value={query} onChange={event => setQuery(event.target.value)} />
           </div>
           <div className='fr-select-group fr-mb-0'>
             <label className='fr-label' htmlFor='missing-usage'>Usage</label>

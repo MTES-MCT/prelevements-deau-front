@@ -76,3 +76,9 @@ test('la liste des points conserve territoire, période, filtre, recherche et pa
   t.deepEqual(Object.fromEntries(params), {zones: 'SAGE-A,SAGE-B', periodType: 'month', period: '2026-10', q: 'Verger & Aulnes', usageId: 'irrigation', page: '2', pageSize: '50'})
   t.is(buildMissingPointsSearch({zoneId: 'a', zoneCodes: ['b'], q: '  ', usageId: ''}), '?zoneId=a')
 })
+
+test('la recherche la plus longue acceptée reste utilisable dans un lien direct', t => {
+  const q = 'é'.repeat(200)
+  t.is(new URLSearchParams(buildMissingPointsSearch({q: ` ${q}x `})).get('q'), q)
+  t.is(new URLSearchParams(buildMissingPointsSearch({q: ['a', 'b']})).has('q'), false)
+})
