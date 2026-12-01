@@ -4,6 +4,7 @@ import {createValidationError} from '@/lib/action-errors.js'
 
 import {revalidatePath} from 'next/cache'
 
+import {WITHDRAWAL_PREVIEW_TIMEOUT_MS} from '@/lib/declaration.js'
 import {buildDeclarationFeedSearchParams} from '@/lib/declaration-feed.js'
 import {fetchJSON, withErrorHandling} from '@/server/api-wrapper.js'
 import {cachePerRequest} from '@/server/request-cache.js'
@@ -299,9 +300,11 @@ function normalizeDeclarationActionInput(input) {
 }
 
 export async function previewDeclarationWithdrawalAction(declarationId) {
-  return withErrorHandling(() => fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}/withdrawal/preview`, {
-    method: 'POST', body: {}
+  const signal = AbortSignal.timeout(WITHDRAWAL_PREVIEW_TIMEOUT_MS)
+  const result = await withErrorHandling(() => fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}/withdrawal/preview`, {
+    method: 'POST', body: {}, signal
   }), {forbiddenOnAccessDenied: false})
+  return !result.success && signal.aborted ? {...result, code: 504} : result
 }
 
 export async function withdrawDeclarationAction(declarationId, previewToken) {

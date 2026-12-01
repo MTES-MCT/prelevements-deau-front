@@ -249,6 +249,8 @@ export function getQuickDeclarationEntriesCount(source) {
   }, 0)
 }
 
+export const WITHDRAWAL_PREVIEW_TIMEOUT_MS = 45_000
+
 export function isOnlineDeclaration(declaration, source = declaration?.source) {
   return declaration?.dataSourceType === 'MANUAL'
     && source?.metadata?.manualQuickDeclaration === true

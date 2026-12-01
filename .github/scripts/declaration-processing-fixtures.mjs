@@ -111,6 +111,7 @@ export async function handleDeclarationProcessingFixture(request, send) {
     if (pathname === `${declarationPath}/withdrawal/preview`) {
       if (forbidden) return respond(403, {message: 'Accès refusé.'})
       state.previews = (state.previews ?? 0) + 1
+      if (authorization.includes('-withdrawal-timeout-') && state.previews === 1) return respond(504, {message: 'Gateway timeout'})
       const changes = empty ? [] : [{periodStartDate: '2021-01-01', periodEndDate: '2021-01-02',
         before: state.conflict ? 7 : 0, after: null, pointName: 'Forage des prés'}]
       return respond(200, {success: true, data: {previewToken: `check-${state.previews}`, changes,
