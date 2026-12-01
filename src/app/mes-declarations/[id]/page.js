@@ -31,7 +31,9 @@ const Page = async ({params}) => {
   }
 
   const declaration = result.data.data
-  const editable = isOnlineDeclaration(declaration) && userResult?.data?.role === 'DECLARANT'
+  const canAct = userResult?.data?.role === 'DECLARANT' && !userResult.data.impersonation?.active
+    && getDeclarationProcessingStatus(declaration) !== 'WITHDRAWN'
+  const editable = canAct && isOnlineDeclaration(declaration)
     ? await getEditableQuickDeclarationAction(id)
     : null
   const showDeclarant = userResult?.data?.declarantRole === 'COLLECTEUR'
@@ -46,6 +48,8 @@ const Page = async ({params}) => {
     <>
       <StartDsfrOnHydration />
       <MyDeclarationDetail
+        key={`${id}/${declaration.withdrawnAt ?? ''}`}
+        canWithdraw={canAct && (declaration.canWithdrawFile === true || editable?.success === true && Boolean(editable.data?.data))}
         canEditQuick={editable?.success === true && editable.data?.data?.entries?.length > 0}
         currentRole={userResult?.data?.role ?? null}
         initialDeclaration={declaration}

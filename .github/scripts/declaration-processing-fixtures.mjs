@@ -86,6 +86,48 @@ export async function handleDeclarationProcessingFixture(request, send) {
   }
   const declarationPath = `/api/declarations/${declarationProcessingIds.declaration}`
   const sourcePath = `/api/sources/${declarationProcessingIds.source}`
+  if (authorization.includes('-withdrawal-')) {
+    const file = 'declaration-synthetique.xlsx'
+    const empty = authorization.includes('-withdrawal-empty-')
+    const forbidden = role !== 'DECLARANT' || authorization.includes('-withdrawal-other-')
+    const declaration = {
+      id: declarationProcessingIds.declaration, code: 'TEST123', type: empty ? 'quick-declaration' : 'gespoint',
+      dataSourceType: empty ? 'MANUAL' : 'SPREADSHEET', createdAt: '2021-01-02T00:00:00.000Z',
+      withdrawnAt: state.withdrawnAt, processingStatus: state.withdrawnAt ? 'WITHDRAWN' : empty ? 'COMPLETED' : 'FAILED',
+      canWithdrawFile: !forbidden && !empty && !state.withdrawnAt,
+      files: empty || state.withdrawnAt ? [] : [{id: 'file', filename: file, url: '/synthetic-file.xlsx'}],
+      processingEvents: state.withdrawnAt ? [{status: 'WITHDRAWN', createdAt: state.withdrawnAt, metadata: {files: empty ? [] : [file]}}] : [],
+      source: empty ? {id: declarationProcessingIds.source, type: 'DECLARATION', status: 'COMPLETED', metadata: {manualQuickDeclaration: true, entriesCount: 0}, chunks: []} : null
+    }
+    if (pathname === declarationPath && request.method === 'GET') return respond(200, {success: true, data: declaration})
+    if (pathname === `${declarationPath}/quick`) {
+      return !forbidden && empty && !state.withdrawnAt
+        ? respond(200, {success: true, data: {entries: []}}) : respond(403, {message: 'Accès refusé.'})
+    }
+    if (pathname === `${declarationPath}/withdrawal/preview`) {
+      if (forbidden) return respond(403, {message: 'Accès refusé.'})
+      state.previews = (state.previews ?? 0) + 1
+      const changes = empty ? [] : [{periodStartDate: '2021-01-01', periodEndDate: '2021-01-02',
+        before: state.conflict ? 7 : 0, after: null, pointName: 'Forage des prés'}]
+      return respond(200, {success: true, data: {previewToken: `check-${state.previews}`, changes,
+        ...(empty ? {series: []} : {files: [file], measurements: state.conflict ? 2 : 1})}})
+    }
+    if (pathname === declarationPath && request.method === 'DELETE') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const {previewToken} = JSON.parse(Buffer.concat(chunks).toString())
+      if (forbidden) return respond(403, {message: 'Accès refusé.'})
+      state.confirmations = [...(state.confirmations ?? []), previewToken]
+      if ((!state.conflict && authorization.includes('-withdrawal-conflict-')) || previewToken !== `check-${state.previews}`) {
+        state.conflict = true
+        return respond(409, {message: 'Les données ont changé.'})
+      }
+      state.withdrawnAt = '2026-09-11T09:30:00Z'
+      return respond(200, {success: true, data: {id: declaration.id, withdrawnAt: state.withdrawnAt}})
+    }
+    if (pathname === '/api/declarations/me/feed') return respond(200, {success: true, data: [{id: declaration.id,
+      declaration, source: declaration.source, url: `/mes-declarations/${declaration.id}`}], meta: {pagination: {hasNext: false}}})
+  }
   if (pathname === declarationPath || pathname === sourcePath) {
     state.reads.push(pathname)
     const quickScenario = ['computed', 'zero', 'first', 'volume', 'intermediate'].find(name => authorization.includes(`-quick-${name}-`))

@@ -298,29 +298,18 @@ function normalizeDeclarationActionInput(input) {
   }
 }
 
-export async function deleteDeclarationAction(input) {
+export async function previewDeclarationWithdrawalAction(declarationId) {
+  return withErrorHandling(() => fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}/withdrawal/preview`, {
+    method: 'POST', body: {}
+  }), {forbiddenOnAccessDenied: false})
+}
+
+export async function withdrawDeclarationAction(declarationId, previewToken) {
   return withErrorHandling(async () => {
-    const {declarationId, sourceId} = normalizeDeclarationActionInput(input)
-
-    if (!declarationId) {
-      throw createValidationError('declarationId est requis.')
-    }
-
-    const data = await fetchJSON(`api/admin/declarations/${declarationId}`, {
-      method: 'DELETE'
-    })
-
-    revalidatePath('/declarations')
-    revalidatePath('/declarations/me')
-    revalidatePath('/mes-declarations')
-    revalidatePath(`/declarations/${declarationId}`)
-    revalidatePath(`/mes-declarations/${declarationId}`)
-    if (sourceId) {
-      revalidatePath(`/declarations/${sourceId}`)
-    }
-
+    const data = await fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}`, {method: 'DELETE', body: {previewToken}})
+    await revalidateDeclarationPaths(declarationId)
     return data
-  })
+  }, {forbiddenOnAccessDenied: false})
 }
 
 export async function replayDeclarationAction(input) {

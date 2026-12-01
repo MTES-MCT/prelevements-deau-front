@@ -71,7 +71,7 @@ const quickDeclarationMeasurementPresentation = {
   }
 }
 
-const processingStatusCodes = new Set(['CREATED', 'UPLOADED', 'QUEUED', 'PENDING', 'PROCESSING', 'FAILED'])
+const processingStatusCodes = new Set(['WITHDRAWN', 'CREATED', 'UPLOADED', 'QUEUED', 'PENDING', 'PROCESSING', 'FAILED'])
 
 function formatDate(value) {
   if (!value) {
@@ -495,6 +495,13 @@ function getSummarySections({
   source,
   status
 }) {
+  if (status.code === 'WITHDRAWN') {
+    return [
+      getTypeSection({declaration, kind: getSourceKind(source, declaration), presentation, source, status}),
+      {primary: showDeclarant && getDeclarantName(declaration?.declarant)},
+      {primary: declaration?.withdrawnAt ? `Supprimée le ${formatDate(declaration.withdrawnAt)}` : null}
+    ]
+  }
   const isManual = isManualQuickDeclarationSource(source)
   const isTelemetry = isTelemetrySource(source, declaration)
   const kind = getSourceKind(source, declaration)

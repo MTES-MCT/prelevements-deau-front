@@ -28,6 +28,10 @@ export const sourceStateLabels = {
     label: 'Traitement en cours',
     severity: 'info'
   },
+  WITHDRAWN: {
+    label: 'Déclaration supprimée',
+    severity: 'info'
+  },
   FAILED: {
     label: 'Traitement en erreur',
     severity: 'error'
@@ -92,8 +96,7 @@ export function getDeclarationAdminCapabilities(source, role) {
   const historicalDn = source?.declaration?.importSourceId?.startsWith('reunion:DN:')
     || (source?.metadata?.provenance === 'DN' && source?.metadata?.historicalAccepted === true)
   return {
-    canDelete: canManage && source?.canDelete !== false,
-    canReplay: canManage && !historicalDn && source?.canReplay !== false && (source.declaration.files?.length ?? 0) > 0
+    canReplay: canManage && !source.declaration.withdrawnAt && source.declaration.processingStatus !== 'WITHDRAWN' && !historicalDn && source?.canReplay !== false && (source.declaration.files?.length ?? 0) > 0
   }
 }
 
@@ -169,6 +172,7 @@ export function getDeclarationEntryKind(declaration, source = declaration?.sourc
 
 export function getDeclarationProcessingStatus(declaration, source = declaration?.source) {
   const processingStatus = declaration?.processingStatus
+  if (declaration?.withdrawnAt || processingStatus === 'WITHDRAWN') return 'WITHDRAWN'
 
   // The source may still describe a previous attempt, or a failed preparation.
   if (processingStatus === 'FAILED') {
