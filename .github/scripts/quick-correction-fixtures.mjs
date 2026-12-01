@@ -59,7 +59,7 @@ export async function handleQuickCorrectionFixture(request, send) {
   }
   if (pathname !== `${base}/quick` && pathname !== `${base}/quick/preview` && pathname !== '/api/declarations/quick/contact') return false
   if (isFile) return respond(404, {message: 'Saisie en ligne introuvable.'})
-  if (role === 'INSTRUCTOR' || authorization.includes('-collector-denied-')) return respond(403, {message: 'Droits insuffisants.'})
+  if (role !== 'DECLARANT' || authorization.includes('-collector-denied-')) return respond(403, {message: 'Droits insuffisants.'})
   if (request.method === 'GET') {
     const emptyEntries = state.entries.length ? formEntries.filter(slot => !state.entries.some(row => row.exploitationId === slot.exploitationId)) : []
     const mapPoints = state.entries.length ? [...new Map(formEntries.map(slot => [slot.pointPrelevementId, {
@@ -89,6 +89,7 @@ export async function handleQuickCorrectionFixture(request, send) {
     const day = draft.readingDate
     const changes = []
     const warnings = []
+    const series = []
     for (const available of formEntries) {
       const previous = state.entries.find(row => row.exploitationId === available.exploitationId)
       const current = draft.entries.find(row => row.exploitationId === available.exploitationId)
@@ -98,6 +99,18 @@ export async function handleQuickCorrectionFixture(request, send) {
           exploitationId: available.exploitationId, readingDate: day, value: current.value, neighborDate: '2026-09-11',
           neighborValue: 100, message: 'Index supérieur au relevé suivant (100 m³ le 11/09/2026).'})
       }
+      const measure = (value, type) => {
+        if (!value) return null
+        if (type === 'VOLUME') return {type, value: value.value, periodStartDate: value.periodStartDate, periodEndDate: value.periodEndDate}
+        const prior = available.countingCode === '001' ? 100 : 0
+        return {type, value: value.value, readingDate: value.readingDate, previousReading: {date: '2026-09-01', value: prior},
+          computedVolume: value.value >= prior ? value.value - prior : null}
+      }
+      const before = measure(previous, state.measurementType)
+      const after = measure(current && {...current, ...dates}, draft.measurementType)
+      series.push({pointName: available.pointName, countingCode: available.countingCode, compteurName: previous?.compteurName ?? null,
+        flowType: 'PRELEVEMENT', before, after, status: !after ? 'REMOVED' : !before ? 'ADDED' : 'MODIFIED',
+        periods: [], warnings: warnings.filter(warning => warning.exploitationId === available.exploitationId)})
       const measurement = current ? dates : previous
       changes.push({pointName: available.pointName, exploitationId: available.exploitationId, pointPrelevementId: available.pointPrelevementId,
         periodStartDate: measurement.readingDate ?? measurement.periodStartDate,
@@ -105,7 +118,7 @@ export async function handleQuickCorrectionFixture(request, send) {
         before: previous ? 25 : null, after: current?.value ?? null})
     }
     // The API can return the affected points in a different order from the form.
-    return respond(200, {success: true, data: {previewToken, changes, warnings: warnings.reverse()}})
+    return respond(200, {success: true, data: {previewToken, changes, warnings: warnings.reverse(), series}})
   }
   if (supplied !== previewToken) return respond(409, {message: 'Aperçu périmé.'})
   const entries = draft.entries.map(row => {

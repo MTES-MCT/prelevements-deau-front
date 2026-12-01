@@ -9,7 +9,7 @@ function formatDate(day) {
   return day?.slice(0, 10).split('-').reverse().join('/') ?? ''
 }
 
-const QuickDeclarationContact = ({payload, declarationId, measure, warnings}) => {
+const QuickDeclarationContact = ({payload, declarationId, measure, warnings, label}) => {
   const id = useId()
   const modal = useMemo(() => createModal({id: `quick-contact-${id}`, isOpenedByDefault: false}), [id])
   const [message, setMessage] = useState('')
@@ -24,12 +24,12 @@ const QuickDeclarationContact = ({payload, declarationId, measure, warnings}) =>
     const date = formatDate(warning.readingDate ?? payload.readingDate)
     const value = warning.value ?? measure?.after?.value
     const details = [
-      warning.pointName && `Point : ${warning.pointName}`,
+      (label || warning.pointName) && `Point : ${label || warning.pointName}`,
       warning.compteurName && `Compteur : ${warning.compteurName}`,
       value != null && `Index du ${date} : ${value} m³`,
       ...warnings.map(item => item.message)
     ].filter(Boolean)
-    setMessage(details.join('\n') + '\n\n')
+    setMessage(details.join('\n') + '\n\nExplication : ')
     setFeedback(null)
     modal.open()
   }
@@ -56,11 +56,12 @@ const QuickDeclarationContact = ({payload, declarationId, measure, warnings}) =>
   return (
     <>
       <Button priority='tertiary no outline' size='small' type='button' nativeButtonProps={{'aria-controls': modal.id}} onClick={open}>
-        Contacter l’équipe PE
+        Nous contacter
       </Button>
-      <modal.Component title='Contacter l’équipe PE'>
-        {feedback?.sent ? <p role='status'>Votre message a été envoyé à l’équipe PE.</p> : (
+      <modal.Component title='Nous contacter'>
+        {feedback?.sent ? <p role='status'>Votre message a été envoyé.</p> : (
           <>
+            <p>Votre message est prérempli. Vous pouvez le compléter, ou confirmer votre déclaration sans envoyer de message.</p>
             <label className='fr-label' htmlFor={id}>Votre message</label>
             <textarea className='fr-input fr-mb-2w' id={id} rows={7} value={message} maxLength={5000} onChange={event => setMessage(event.target.value)} />
             {feedback?.error && <p className='fr-error-text' role='alert'>{feedback.error}</p>}

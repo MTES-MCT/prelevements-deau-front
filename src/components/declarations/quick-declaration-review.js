@@ -10,6 +10,7 @@ import {
   describeQuickMeasure, describeQuickReviewDates, describeQuickVolumes, formatReviewPeriod, formatReviewVolume, groupQuickReview
 } from '@/lib/quick-declaration-review.js'
 import {getMyDeclarationURL} from '@/lib/urls.js'
+import {DeclarationReviewSeries} from './declaration-review-series.js'
 import {
   createQuickDeclarationAction, previewQuickDeclarationAction, updateQuickDeclarationAction
 } from '@/server/actions/declarations.js'
@@ -18,6 +19,7 @@ import QuickDeclarationContact from './quick-declaration-contact.js'
 
 const previewDelay = 300
 
+export {DeclarationReviewSeries}
 export {formatQuickDate} from '@/lib/quick-declaration-review.js'
 
 function changeTextClass(before, after) {
@@ -83,9 +85,9 @@ function WarningMessage({warning, showMessage = true}) {
       )}
       {warning.declarationId ? (
         <> <a className='fr-link' href={getMyDeclarationURL({id: warning.declarationId})} target='_blank' rel='noopener noreferrer'>
-          {warning.declarationCode ? `Déclaration n°${warning.declarationCode}` : 'Déclaration source'} (nouvel onglet)
+          Consulter la déclaration (nouvel onglet)
         </a></>
-      ) : warning.declarationCode && <> Déclaration n°{warning.declarationCode}.</>}
+      ) : null}
     </>
   )
 }
@@ -138,7 +140,7 @@ function IndexWarningContacts({group, payload, declarationId}) {
     const [warning] = warnings
     const measure = group.measures.find(row => row.after?.type === 'INDEX'
       && row.after.readingDate === warning.readingDate && Number(row.after.value) === Number(warning.value))
-    return <QuickDeclarationContact key={key} declarationId={declarationId} payload={payload} measure={measure} warnings={warnings} />
+    return <QuickDeclarationContact key={key} declarationId={declarationId} payload={payload} measure={measure} label={group.label} warnings={warnings} />
   })
 }
 
@@ -152,6 +154,9 @@ function PreviewWarnings({groups, payload, declarationId, originalDates}) {
       title='Saisie à vérifier'
       description={(
         <>
+          {affected.some(group => group.warnings.some(warning => ['INDEX_BELOW_PREVIOUS', 'INDEX_ABOVE_NEXT'].includes(warning.code))) && (
+            <p>Vérifiez la date et le chiffre lu sur le compteur. Si la saisie est correcte, vous pouvez la confirmer.</p>
+          )}
           {affected.map(group => (
             <section key={group.key} aria-label={group.label} className='fr-mb-2w'>
               <strong>{group.label.replace(' — ', ' · ')}</strong>
@@ -163,7 +168,7 @@ function PreviewWarnings({groups, payload, declarationId, originalDates}) {
               <IndexWarningContacts group={group} payload={payload} declarationId={declarationId} />
             </section>
           ))}
-          Vous pouvez confirmer cette saisie.
+
         </>
       )}
     />
@@ -198,6 +203,21 @@ function ReviewPoints({groups, originalDates}) {
       </section>
     )
   })
+}
+
+export function DeclarationReviewDialog({modal, action, subtitle, onConfirm, pending, disabled, error, children}) {
+  const deletion = action === 'delete'
+  const edit = action === 'edit'
+  const title = deletion ? 'Supprimer cette déclaration ?' : edit ? 'Vérifiez vos modifications' : 'Vérifiez votre déclaration'
+  const confirm = deletion ? 'Supprimer la déclaration' : edit ? 'Confirmer la modification' : 'Confirmer la déclaration'
+  return <modal.Component title={title} size='large' titleAs='h2' buttons={[
+    {children: deletion ? 'Annuler' : 'Revenir à la saisie', priority: 'secondary', disabled: pending},
+    {children: pending ? 'Enregistrement…' : confirm, priority: 'primary', disabled: disabled || pending, doClosesModal: false, onClick: onConfirm}
+  ]}>
+    {subtitle && <div className='fr-mb-2w'>{subtitle}</div>}
+    {children}
+    {error && <Alert severity='error' title='Enregistrement impossible' description={error} />}
+  </modal.Component>
 }
 
 export default function QuickDeclarationReview({declarationId = null, payload, submitLabel, onSaved, reviewEntries = [], seriesLabels = {}, seriesOrder, originalDates = null}) {
@@ -292,33 +312,16 @@ export default function QuickDeclarationReview({declarationId = null, payload, s
         {checkStatus}
         <PreviewWarnings groups={groups} payload={payload} declarationId={declarationId} originalDates={originalDates} />
       </div>
-      <modal.Component
-        title={isEditing ? 'Vérifiez vos modifications' : 'Vérifiez votre déclaration'}
-        size='large'
-        titleAs='h2'
-        buttons={[
-          {children: 'Revenir à la saisie', priority: 'secondary', disabled: saving},
-          {
-            children: saving ? 'Enregistrement…' : isEditing ? 'Confirmer la modification' : 'Confirmer la déclaration',
-            priority: 'primary', disabled: !data?.previewToken || saving, doClosesModal: false, onClick: save
-          }
-        ]}
-      >
+      <DeclarationReviewDialog modal={modal} action={isEditing ? 'edit' : 'create'} onConfirm={save} pending={saving}
+        disabled={!data?.previewToken} error={error?.message} subtitle={dates && data && <>
+          <strong>{dates.title}</strong>{!isEditing && Boolean(data.series?.length) && <> · {data.series.length} {data.series.length > 1 ? 'comptages' : 'comptage'}</>}{dates.tag && <span className='fr-badge fr-badge--sm fr-ml-1w'>{dates.tag}</span>}
+          {dates.previous && <p className='fr-hint-text fr-mb-0'>{dates.previous}</p>}
+        </>}>
         {checkStatus}
-        {data && (
-          <>
-            {dates && (
-              <div className='fr-mb-2w'>
-                <p className='fr-mb-0'><strong>{dates.title}</strong> · {dates.detail}</p>
-                {dates.previous && <p className='fr-hint-text fr-mb-0'>{dates.previous}</p>}
-              </div>
-            )}
-            <ReviewPoints originalDates={originalDates} groups={groups} />
-            {data.warnings?.length > 0 && <p className='fr-mt-2w fr-mb-0'>Vous pouvez confirmer cette saisie.</p>}
-          </>
-        )}
-        {error && <Alert severity='error' title='Enregistrement impossible' description={error.message} />}
-      </modal.Component>
+        {data && (data.series
+          ? <DeclarationReviewSeries series={data.series} payload={payload} declarationId={declarationId} originalDates={originalDates} />
+          : <ReviewPoints originalDates={originalDates} groups={groups} />)}
+      </DeclarationReviewDialog>
     </>
   )
 }
