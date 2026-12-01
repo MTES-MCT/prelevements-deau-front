@@ -14,15 +14,22 @@ function compile(file, stubs) {
   const {code} = transformSync(readFileSync(filename, 'utf8'), {filename: filename.pathname, jsc: {parser: {syntax: 'ecmascript', jsx: true}, transform: {react: {runtime: 'automatic'}}, target: 'es2022'}, module: {type: 'commonjs'}})
   const compiled = {exports: {}}
   runInNewContext('(function(require, module, exports) {' + code + '\n})', {})(name => stubs[name] ?? require(name), compiled, compiled.exports)
-  return compiled.exports.default
+  return compiled.exports
 }
 
-function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions = [], canCreate = true} = {}) {
+function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions = [], canCreate = true, sessionError = false, user = {id: 'user'}} = {}) {
   const summary = Promise.withResolvers()
   const calls = []
   const territoryOptions = []
   let dashboardData = {scope: role}
   const actions = compile('../../components/dashboard/dashboard-declaration-actions.js', {
+    '@/server/request-cache.js': {cachePerRequest: fn => {
+      const results = new Map()
+      return key => {
+        if (!results.has(key)) results.set(key, fn(key))
+        return results.get(key)
+      }
+    }},
     'next/link': {__esModule: true, default: ({children, href}) => React.createElement('a', {href}, children)},
     '@/components/campaigns/campaign-common.js': {CampaignInvitations: ({summary}) => summary?.items?.length ? React.createElement('p', null, 'Campagne reçue') : null},
     '@/server/actions/campaigns.js': {getCampaignSummaryAction: () => { calls.push('campaigns'); return summary.promise }},
@@ -34,9 +41,9 @@ function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions =
   const page = compile('page.js', {
     'next/navigation': {forbidden: () => { throw new Error('forbidden') }},
     '@/components/dashboard/dashboard-page.js': {__esModule: true, default: () => null},
-    '@/components/dashboard/dashboard-declaration-actions.js': {__esModule: true, default: actions},
+    '@/components/dashboard/dashboard-declaration-actions.js': actions,
     '@/dsfr-bootstrap/index.js': {StartDsfrOnHydration: () => null},
-    '@/server/actions/user.js': {getCurrentSessionInfo: async () => ({success: true, data: {role, declarantRole, permissions, user: {id: 'user'}}})},
+    '@/server/actions/user.js': {getCurrentSessionInfo: async () => sessionError ? {success: false, error: 'Indisponible', code: 503} : {success: true, data: {role, declarantRole, permissions, user}}},
     '@/server/actions/dashboard.js': {getDashboardTerritoryAction: async options => {
       territoryOptions.push(options)
       calls.push('territory')
@@ -44,9 +51,9 @@ function harness({role = 'DECLARANT', declarantRole = 'PRELEVEUR', permissions =
     }}
   })
   return {
-    page: (searchParams = {}) => page({searchParams: Promise.resolve(searchParams)}),
+    page: (searchParams = {}) => page.default({searchParams: Promise.resolve(searchParams)}),
     setDashboard: data => { dashboardData = data },
-    actions, summary, calls, territoryOptions
+    actions: actions.default, summary, calls, territoryOptions
   }
 }
 
@@ -61,6 +68,7 @@ test('un rafraîchissement du même utilisateur et de la même URL réinitialise
   const first = (await flow.page()).props.children[1]
   const same = (await flow.page()).props.children[1]
   t.is(first.key, same.key)
+  t.is(first.key.length, 43, 'La clé de rafraîchissement ne duplique pas le périmètre dans le HTML')
   for (const snapshot of [
     {...firstSnapshot, metrics: {totalPoints: 11}},
     {...firstSnapshot, selectedZoneCodes: [], zones: []},
@@ -73,14 +81,21 @@ test('un rafraîchissement du même utilisateur et de la même URL réinitialise
   }
 })
 
-test('le rendu initial ne calcule pas les agrégations et transmet les filtres pour leur lecture différée', async t => {
-  for (const role of ['ADMIN', 'DECLARANT']) {
-    const flow = harness({role})
-    const dashboard = (await flow.page({period: '2025-08', year: '2025', waterBodyTypes: 'SOUTERRAIN', zones: 'sage-1'})).props.children[1]
+test('la page démarre les indicateurs séparément avec les filtres et le territoire autorisés', async t => {
+  for (const role of ['ADMIN', 'DECLARANT', 'INSTRUCTOR']) {
+    const flow = harness({role, permissions: ['zone.dashboard.read']})
+    flow.setDashboard({scope: role, selectedZoneId: 'mandat-valide', selectedZoneCodes: ['zone-valide']})
+    const dashboard = (await flow.page({period: '2025-08', year: '2025', waterBodyTypes: 'SOUTERRAIN', zones: 'sage-1,sage-2', zoneId: 'ancienne-zone'})).props.children[1]
     t.deepEqual(flow.territoryOptions[0].sections, role === 'DECLARANT' ? ['context'] : ['context', 'metrics'])
+    t.true(dashboard.props.initialStatistics instanceof Promise)
+    t.deepEqual(flow.territoryOptions[1], {
+      ...dashboard.props.initialFilters,
+      sections: ['registeredPrelevements', 'volumesByUsage'],
+      ...(role === 'ADMIN' ? {zoneCodes: ['zone-valide']} : {zoneId: 'mandat-valide'})
+    })
     t.deepEqual(dashboard.props.initialFilters, {
       includePoints: false, period: '2025-08', periodType: undefined, year: '2025', origin: 'auto', flowType: 'PRELEVEMENT',
-      waterBodyTypes: 'SOUTERRAIN', waterBodyType: undefined, zoneCodes: ['sage-1']
+      waterBodyTypes: 'SOUTERRAIN', waterBodyType: undefined, ...(role === 'ADMIN' && {zoneCodes: ['sage-1', 'sage-2']})
     })
   }
 })
@@ -90,12 +105,12 @@ test('les chiffres du tableau de bord n’attendent pas les invitations, qui res
   const result = await flow.page()
   const dashboard = result.props.children[1]
   t.is(dashboard.props.initialDashboard.scope, 'DECLARANT')
-  t.deepEqual(flow.calls, ['territory'])
+  t.deepEqual(flow.calls, ['types', 'campaigns', 'territory'])
   const boundary = dashboard.props.declarationActions
   t.is(boundary.type, React.Suspense)
   const content = boundary.props.children
   const pending = content.type(content.props)
-  t.deepEqual(flow.calls, ['territory', 'types', 'campaigns'])
+  t.deepEqual(flow.calls, ['types', 'campaigns', 'territory'])
   flow.summary.resolve({success: true, data: {data: {items: [{id: 'campaign'}]}}})
   const html = renderToStaticMarkup(await pending)
   t.true(html.includes('Campagne reçue'))
@@ -118,16 +133,17 @@ test('le collecteur ne déclenche pas de lecture des invitations préleveur', as
   const dashboard = (await flow.page()).props.children[1]
   const content = dashboard.props.declarationActions.props.children
   const html = renderToStaticMarkup(await content.type(content.props))
-  t.deepEqual(flow.calls, ['territory', 'types'])
+  t.deepEqual(flow.calls, ['types', 'territory'])
   t.true(html.includes('Déclarer mes prélèvements'))
   t.false(html.includes('Autres déclarations'))
 })
 
-test('le tableau de bord conserve les permissions et ne charge pas les actions déclarant pour un agent', async t => {
-  const forbidden = harness({role: 'INSTRUCTOR'})
+test('un instructeur sans mandat accède au contexte vide et les autres rôles restent filtrés', async t => {
+  const forbidden = harness({role: 'PUBLIC'})
   await t.throwsAsync(forbidden.page(), {message: 'forbidden'})
   t.deepEqual(forbidden.calls, [])
-  const allowed = harness({role: 'INSTRUCTOR', permissions: ['zone.dashboard.read']})
+  const allowed = harness({role: 'INSTRUCTOR', permissions: []})
+  allowed.setDashboard({scope: 'TERRITORY', zones: [], selectedZoneCodes: [], selectedZoneId: null})
   const dashboard = (await allowed.page()).props.children[1]
   t.is(dashboard.props.declarationActions, null)
   t.deepEqual(allowed.calls, ['territory'])
@@ -137,4 +153,14 @@ test('les déclarations impossibles ne deviennent pas une action cliquable penda
   const flow = harness({canCreate: false})
   flow.summary.resolve({success: false, error: 'Indisponible'})
   t.is(renderToStaticMarkup(await flow.actions({isPreleveur: true})), '')
+})
+
+test('une session indisponible affiche un lien de reprise sans demander de données territoriales', async t => {
+  for (const flow of [harness({sessionError: true}), harness({role: 'ADMIN', user: null})]) {
+    const body = renderToStaticMarkup(await flow.page())
+    t.regex(body, /Votre session n’a pas pu être vérifiée/)
+    t.regex(body, /href="\/tableau-de-bord">Réessayer/)
+    t.notRegex(body, /Mon activité|Chiffres clés/)
+    t.deepEqual(flow.calls, [])
+  }
 })

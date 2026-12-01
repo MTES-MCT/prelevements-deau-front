@@ -521,7 +521,7 @@ const DashboardVolumesChart = ({
       {filterControls && months.length > 0 && (
         <div className='sr-only'>
           <table>
-            <caption className='sr-only'>{title}</caption>
+            <caption>{title}</caption>
             <thead><tr><th scope='col'>Mois</th>{shownUsages.map(item => (
               <th key={getUsageId(item.usage)} scope='col'>{getUsageLabel(item.usage)}</th>
             ))}</tr></thead>
