@@ -53,7 +53,7 @@ async function chooseSeptemberPeriod(page, start, end) {
 async function authenticate(context, role, userId, apiToken, declarantRole = 'PRELEVEUR') {
   const value = await encode({secret: 'browser-tests-only-never-a-real-secret', maxAge: 3600, token: {
     sub: userId, token: apiToken, role, permissions: [],
-    apiExpiresAt: new Date(Date.now() + 3600000).toISOString(), infoRefreshedAt: Date.now(), userInfo: {id: userId, declarantRole}
+    apiExpiresAt: new Date(Date.now() + 3600000).toISOString(), infoRefreshedAt: apiToken.includes('-impersonating-') ? 0 : Date.now(), userInfo: {id: userId, declarantRole}
   }})
   await context.addCookies(['next-auth.session-token', '__Secure-next-auth.session-token'].map(name => ({
     name, value, url: front, httpOnly: true, secure: true, sameSite: 'Lax'
@@ -438,4 +438,33 @@ test('un dossier historique avec des dates différentes attend un choix commun e
   await expect(review.getByRole('button', {name: 'Confirmer la modification'})).toBeEnabled()
   expect((await state()).requests.at(-1).body.readingDate).toBe('2026-09-20')
   expect((await state()).revision).toBe(0)
+})
+
+test('la prise de place permet de corriger la saisie en ligne du déclarant avec son aperçu', async ({page, context}) => {
+  const state = await session(context, 'DECLARANT', 'impersonating')
+  const detail = `${front}/mes-declarations/${ids.declaration}`
+  await page.goto(detail)
+  await expect(page.getByText('Vous prenez la place de Déclarant Synthétique.')).toBeVisible()
+  await openCorrection(page, 'Modifier ma déclaration')
+  await fillMeasurement(page, '001', '134')
+  await page.getByRole('button', {name: 'Vérifier les modifications'}).click()
+  const review = correctionReview(page)
+  await expect(reviewPoint(review, '001')).toBeVisible()
+  expect((await state()).revision).toBe(0)
+  await review.getByRole('button', {name: 'Confirmer la modification'}).click()
+  await expect(page.getByText('La déclaration a été modifiée.')).toBeVisible()
+  expect((await state()).entries[0].value).toBe(134)
+  await session(context, 'ADMIN')
+  await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
+  await expect(page.getByText('Erreur 404')).toBeVisible()
+})
+
+test('la prise de place respecte le mandat du collecteur et les exclusions de campagne et de télérelève', async ({page, context}) => {
+  for (const scenario of ['collector-denied', 'campaign', 'telemetry']) {
+    await session(context, 'DECLARANT', `${scenario}-impersonating`)
+    await page.goto(`${front}/mes-declarations/${ids.declaration}`)
+    await expect(page.getByText('Vous prenez la place de Déclarant Synthétique.')).toBeVisible()
+    await expect(page.getByRole('link', {name: 'Modifier ma déclaration'})).toHaveCount(0)
+    await expect(page.getByRole('button', {name: 'Supprimer ma déclaration'})).toHaveCount(0)
+  }
 })

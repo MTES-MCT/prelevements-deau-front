@@ -18,7 +18,7 @@ async function authenticate(context, role, scenario = '') {
     secret: 'browser-tests-only-never-a-real-secret', maxAge: 3600,
     token: {
       sub: ids.user, token: apiToken, role, declarantRole: 'PRELEVEUR', permissions: [],
-      apiExpiresAt: new Date(Date.now() + 3600000).toISOString(), infoRefreshedAt: Date.now(),
+      apiExpiresAt: new Date(Date.now() + 3600000).toISOString(), infoRefreshedAt: apiToken.includes('-impersonating-') ? 0 : Date.now(),
       userInfo: {id: ids.user, email: 'declaration@example.test'}
     }
   })
@@ -336,3 +336,19 @@ test('le bouton de suppression attend la modale, même quand les scripts sont ch
   await trigger.click()
   await expect(page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'}).getByText('declaration-synthetique.xlsx')).toBeVisible()
 })
+
+for (const [kind, label] of [['quick', 'saisie'], ['file', 'fichier']]) {
+  test(`la prise de place permet de supprimer le dossier ${label} du déclarant après confirmation`, async ({page, context}) => {
+    const token = await authenticate(context, 'DECLARANT', `withdrawal-${kind}-impersonating`)
+    await page.goto(frontUrl + declarationPath('DECLARANT'))
+    await expect(page.getByText('Vous prenez la place de Déclarant Synthétique.')).toBeVisible()
+    await page.getByRole('button', {name: 'Supprimer ma déclaration'}).click()
+    const modal = page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'})
+    await expect(modal.getByText(kind === 'file' ? 'declaration-synthetique.xlsx' : 'Forage des prés', {exact: false}).first()).toBeVisible()
+    expect((await readState(context, token)).confirmations).toBeUndefined()
+    await modal.getByRole('button', {name: 'Supprimer la déclaration', exact: true}).click()
+    await expect(page.getByText('Déclaration supprimée', {exact: true})).toBeVisible()
+    expect((await readState(context, token)).confirmations).toEqual(['check-1'])
+    await expect(page.getByRole('button', {name: 'Supprimer ma déclaration'})).toHaveCount(0)
+  })
+}

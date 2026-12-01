@@ -11,7 +11,7 @@ export const metadata = {title: 'Modifier une déclaration en ligne'}
 export default async function EditQuickDeclarationPage({params}) {
   const {id} = await params
   const user = await getCurrentUser()
-  if (user.data?.role !== 'DECLARANT' || user.data.impersonation?.active) notFound()
+  if (user.data?.role !== 'DECLARANT') notFound()
   const result = await getEditableQuickDeclarationAction(id)
   if (!result.success || !result.data?.data) {
     if (result.code === 403 || result.code === 404) notFound()
