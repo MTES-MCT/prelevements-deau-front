@@ -168,3 +168,53 @@ for (const [kind, label] of [['quick', 'saisie'], ['file', 'fichier']]) {
     await expect(page.getByRole('button', {name: 'Supprimer ma déclaration'})).toHaveCount(0)
   })
 }
+
+test('un délai dépassé permet de relancer uniquement la vérification du retrait', async ({page, context}) => {
+  const token = await authenticate(context, 'DECLARANT', 'withdrawal-timeout')
+  await page.goto(frontUrl + declarationPath('DECLARANT'))
+  await page.getByRole('button', {name: 'Supprimer ma déclaration'}).click()
+  const modal = page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'})
+  await expect(modal.getByText('La vérification prend trop de temps. Vous pouvez la relancer.')).toBeVisible()
+  const confirm = modal.getByRole('button', {name: 'Supprimer la déclaration', exact: true})
+  await expect(confirm).toBeDisabled()
+  await modal.getByRole('button', {name: 'Réessayer la vérification'}).click()
+  await expect(confirm).toBeEnabled()
+  const state = await readState(context, token)
+  expect(state.previews).toBe(2)
+  expect(state.confirmations).toBeUndefined()
+})
+
+test('une vérification sans réponse reste unique et sa réponse tardive ne permet pas de confirmer', async ({page, context}) => {
+  const token = await authenticate(context, 'DECLARANT', 'withdrawal-file')
+  const url = frontUrl + declarationPath('DECLARANT')
+  await page.goto(url)
+  let release
+  const delayed = new Promise(resolve => { release = resolve })
+  let intercepted = false
+  await page.route(url, async route => {
+    if (intercepted || route.request().method() !== 'POST') return route.fallback()
+    intercepted = true
+    const result = await route.fetch()
+    await delayed
+    await route.fulfill({response: result})
+  })
+  const modal = page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'})
+  const open = page.getByRole('button', {name: 'Supprimer ma déclaration'})
+  const confirm = modal.getByRole('button', {name: 'Supprimer la déclaration', exact: true})
+  try {
+    await open.click()
+    await expect.poll(async () => (await readState(context, token)).previews).toBe(1)
+    await modal.getByRole('button', {name: 'Annuler'}).click()
+    await open.click()
+    await expect(modal.getByText('Vérification des conséquences de la suppression…')).toBeVisible()
+    await page.clock.fastForward(51_000)
+    await expect(modal.getByRole('button', {name: 'Réessayer la vérification'})).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(confirm).toBeDisabled()
+  await modal.getByRole('button', {name: 'Réessayer la vérification'}).click()
+  await expect(confirm).toBeEnabled()
+  expect((await readState(context, token)).previews).toBe(2)
+  expect((await readState(context, token)).confirmations).toBeUndefined()
+})

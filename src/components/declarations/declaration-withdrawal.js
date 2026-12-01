@@ -2,10 +2,12 @@
 
 import {useId, useMemo, useRef, useState} from 'react'
 import {useRouter} from 'next/navigation'
+import {Alert} from '@codegouvfr/react-dsfr/Alert'
 import {Button} from '@codegouvfr/react-dsfr/Button'
 import {useModalTriggerReady} from '@/hook/use-modal-trigger-ready.js'
 import {createModal} from '@codegouvfr/react-dsfr/Modal'
 import {DeclarationReviewDialog, DeclarationReviewSeries} from './quick-declaration-review.js'
+import {WITHDRAWAL_PREVIEW_TIMEOUT_MS} from '@/lib/declaration.js'
 import {formatReviewPeriod, formatReviewVolume} from '@/lib/quick-declaration-review.js'
 import {previewDeclarationWithdrawalAction, withdrawDeclarationAction} from '@/server/actions/declarations.js'
 
@@ -39,7 +41,7 @@ export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(null)
   const lock = useRef(false)
-  const request = useRef(0)
+  const checkInFlight = useRef(false)
 
   function archive(data) {
     modal.close()
@@ -49,21 +51,29 @@ export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
   }
 
   async function check(message = null) {
-    const current = ++request.current
+    if (checkInFlight.current) return
+    checkInFlight.current = true
+    let timer
     setChecking(true)
     setPreview(null)
     setError(message)
     try {
-      const result = await previewDeclarationWithdrawalAction(declaration.id)
-      if (request.current !== current) return
+      const result = await Promise.race([
+        previewDeclarationWithdrawalAction(declaration.id),
+        // Allow the API deadline to reach the page, including on a slow connection.
+        new Promise(resolve => { timer = setTimeout(() => resolve({code: 504}), WITHDRAWAL_PREVIEW_TIMEOUT_MS + 5_000) })
+      ])
       const data = result?.data?.data
       if (result?.success && data?.withdrawnAt) archive(data)
       else if (result?.success && data?.previewToken) setPreview(data)
+      else if ([408, 504].includes(Number(result?.code))) setError('La vérification prend trop de temps. Vous pouvez la relancer.')
       else setError(result?.error || 'Impossible de vérifier les conséquences de la suppression.')
     } catch {
-      if (request.current === current) setError('Impossible de vérifier les conséquences de la suppression.')
+      setError('Impossible de vérifier les conséquences de la suppression.')
     } finally {
-      if (request.current === current) setChecking(false)
+      clearTimeout(timer)
+      checkInFlight.current = false
+      setChecking(false)
     }
   }
 
@@ -91,10 +101,13 @@ export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
       Supprimer ma déclaration
     </Button>
     <DeclarationReviewDialog modal={modal} action='delete' onConfirm={remove} pending={pending}
-      disabled={!preview || checking} error={error} subtitle={declaration.code && `Déclaration n°${declaration.code}`}>
+      disabled={!preview || checking} error={preview ? error : null} subtitle={declaration.code && `Déclaration n°${declaration.code}`}>
       {checking && <p role='status'>Vérification des conséquences de la suppression…</p>}
       {preview && <WithdrawalImpact preview={preview} />}
-      {!checking && !preview && error && <Button priority='secondary' onClick={() => check()}>Réessayer la vérification</Button>}
+      {!checking && !preview && error && <>
+        <Alert className='fr-mb-2w' severity='error' title='Vérification impossible' description={error} />
+        <Button priority='secondary' onClick={() => check()}>Réessayer la vérification</Button>
+      </>}
     </DeclarationReviewDialog>
   </>
 }
