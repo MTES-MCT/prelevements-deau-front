@@ -220,7 +220,7 @@ export function DeclarationReviewDialog({modal, action, subtitle, onConfirm, pen
   </modal.Component>
 }
 
-export default function QuickDeclarationReview({declarationId = null, payload, submitLabel, onSaved, reviewEntries = [], seriesLabels = {}, seriesOrder, originalDates = null}) {
+export default function QuickDeclarationReview({declarationId = null, cancelHref, payload, submitLabel, onSaved, reviewEntries = [], seriesLabels = {}, seriesOrder, originalDates = null}) {
   const instanceId = useId().replaceAll(':', '')
   const modal = useMemo(() => createModal({id: `quick-review-${instanceId}`, isOpenedByDefault: false}), [instanceId])
   const [attempt, setAttempt] = useState(0)
@@ -286,7 +286,7 @@ export default function QuickDeclarationReview({declarationId = null, payload, s
     }
   }
 
-  const checkStatus = payload && !preview
+  const checkStatus = !isEditing && payload && !preview
     ? <p role='status'>Vérification des volumes en cours…</p>
     : preview?.error && (
       <Alert className='fr-my-2w' severity='error' title='Vérification impossible' description={(
@@ -307,7 +307,10 @@ export default function QuickDeclarationReview({declarationId = null, payload, s
   return (
     <>
       {/* Keep the review button in place as asynchronous feedback appears or clears. */}
-      <Button disabled={!payload || saving} nativeButtonProps={modal.buttonProps}>{submitLabel}</Button>
+      <div className={isEditing ? 'fr-mt-3w flex flex-wrap items-center gap-3' : undefined}>
+        <Button disabled={!payload || saving || (isEditing && !data?.previewToken)} nativeButtonProps={modal.buttonProps}>{submitLabel}</Button>
+        {cancelHref && <Button priority='secondary' linkProps={{href: cancelHref}}>Annuler</Button>}
+      </div>
       <div aria-live='polite'>
         {checkStatus}
         <PreviewWarnings groups={groups} payload={payload} declarationId={declarationId} originalDates={originalDates} />
