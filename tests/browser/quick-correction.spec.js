@@ -198,6 +198,7 @@ test('la fiche du collecteur donne accès au crayon lorsque le dossier est modif
 test('un dépôt fichier conserve la demande de modification de points', async ({page, context}) => {
   await session(context, 'DECLARANT', 'file')
   await page.goto(`${front}/mes-declarations/${ids.declaration}`)
+  await expect(page.getByRole('heading', {name: 'Aucun point détecté', exact: true})).toBeVisible()
   const request = page.getByRole('button', {name: 'Demander une modification', exact: true})
   await expect(request).toBeVisible()
   await expect(page.getByRole('link', {name: 'Modifier ma déclaration'})).toHaveCount(0)

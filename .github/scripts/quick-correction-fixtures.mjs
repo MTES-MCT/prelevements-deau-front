@@ -49,6 +49,9 @@ export async function handleQuickCorrectionFixture(request, send) {
     impersonation: getFixtureImpersonation(authorization, ids.user),
     user: {id: ids.user, email: 'correction@example.test'}, expiresAt: new Date(Date.now() + 3600000).toISOString()})
   const base = `/api/declarations/${ids.declaration}`
+  if (isFile && request.method === 'GET' && pathname === `${base}/available-points-prelevements`) {
+    return respond(200, {success: true, data: []})
+  }
   const sourcePath = `/api/sources/${ids.source}`
   const common = {id: ids.declaration, sourceId: ids.source, code: 'PE-2026', createdAt: '2026-09-13T00:00:00Z'}
   if (pathname === base || pathname === sourcePath) {
