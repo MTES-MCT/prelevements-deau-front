@@ -35,10 +35,13 @@ export async function handleQuickCorrectionFixture(request, send) {
   const isTelemetry = authorization.includes('-telemetry-')
   const multipoint = authorization.includes('-multi-')
   const mixedDates = authorization.includes('-legacy-')
-  const formEntries = multipoint ? [countings[0], {...countings[1], pointPrelevementId: ids.secondPoint, pointName: 'Puits du Moulin'}] : authorization.includes('-fixed-') ? countings : [countings[0]]
+  const volumePair = authorization.includes('-multi-volumes-')
+  const formEntries = multipoint ? [countings[0], {...countings[1], pointPrelevementId: ids.secondPoint, pointName: 'Puits du Moulin', flowType: volumePair ? 'REJET' : 'PRELEVEMENT'}] : authorization.includes('-fixed-') ? countings : [countings[0]]
   const initialEntries = multipoint ? [original, {...formEntries[1], id: ids.secondRow, value: 230,
     readingDate: mixedDates ? '2026-09-13' : original.readingDate}] : [original]
-  const state = sessions.get(authorization) ?? {revision: 0, measurementType: 'INDEX', entries: initialEntries, requests: []}
+  const startingEntries = volumePair ? formEntries.map((slot, index) => ({...slot, id: index ? ids.secondRow : ids.row,
+    value: index ? 1500 : 2217, periodStartDate: '2026-09-01', periodEndDate: '2026-09-07'})) : initialEntries
+  const state = sessions.get(authorization) ?? {revision: 0, measurementType: volumePair ? 'VOLUME' : 'INDEX', entries: startingEntries, requests: []}
   sessions.set(authorization, state)
   const respond = (status, value) => {send(status, value); return true}
   if (pathname === '/api/__quick-correction') return respond(200, state)
@@ -73,7 +76,7 @@ export async function handleQuickCorrectionFixture(request, send) {
   if (request.method === 'GET') {
     const emptyEntries = state.entries.length ? formEntries.filter(slot => !state.entries.some(row => row.exploitationId === slot.exploitationId)) : []
     const mapPoints = state.entries.length ? [...new Map(formEntries.map(slot => [slot.pointPrelevementId, {
-      id: slot.pointPrelevementId, pointPrelevementId: slot.pointPrelevementId, name: slot.pointName, flowType: 'PRELEVEMENT',
+      id: slot.pointPrelevementId, pointPrelevementId: slot.pointPrelevementId, name: slot.pointName, flowType: slot.flowType ?? 'PRELEVEMENT',
       coordinates: {type: 'Point', coordinates: slot.pointPrelevementId === ids.point ? [2.02, 46.12] : [2.06, 46.11]}
     }])).values()] : []
     return respond(200, {success: true, data: {...common, revision: state.revision, supportsReceiptRowOrder: true,
@@ -119,7 +122,7 @@ export async function handleQuickCorrectionFixture(request, send) {
       const before = measure(previous, state.measurementType)
       const after = measure(current && {...current, ...dates}, draft.measurementType)
       series.push({pointName: available.pointName, countingCode: available.countingCode, compteurName: previous?.compteurName ?? null,
-        flowType: 'PRELEVEMENT', before, after, status: !after ? 'REMOVED' : !before ? 'ADDED' : 'MODIFIED',
+        flowType: available.flowType ?? 'PRELEVEMENT', before, after, status: !after ? 'REMOVED' : !before ? 'ADDED' : 'MODIFIED',
         periods: [], warnings: warnings.filter(warning => warning.exploitationId === available.exploitationId)})
       const measurement = current ? dates : previous
       changes.push({pointName: available.pointName, exploitationId: available.exploitationId, pointPrelevementId: available.pointPrelevementId,

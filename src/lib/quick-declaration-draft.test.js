@@ -71,7 +71,7 @@ test('le badge signale les ajouts, retraits, conversions et vraies modifications
   t.is(getQuickMeasureBadge(original, {...row, value: '0'}, 'VOLUME', 'VOLUME'), 'Modifié')
   t.is(getQuickMeasureBadge(original, row, 'VOLUME', 'INDEX'), 'Modifié')
   t.is(getQuickMeasureBadge(original, {...row, removed: true}, 'INDEX', 'VOLUME'), 'Supprimé')
-  t.is(getQuickMeasureBadge(original, {...row, value: ''}, 'VOLUME', 'INDEX'), 'À renseigner')
+  t.is(getQuickMeasureBadge(original, {...row, value: ''}, 'VOLUME', 'INDEX'), null)
 })
 
 test('une seule date modifiée déplace tous les index, garde les zéros et produit un nouveau brouillon de vérification', t => {
@@ -255,10 +255,12 @@ test('convertir préserve les brouillons de chaque type, y compris un ajout à z
 
 test('une déclaration en volumes convertie en index utilise une seule nouvelle date', t => {
   const rows = createQuickEditorRows(volumes).map(row => switchQuickRowValue(row, 'VOLUME', 'INDEX'))
-  const dates = getQuickEditorInitialDates(volumes).dates
+  const dates = {...getQuickEditorInitialDates(volumes).dates, readingDate: '2026-01-18'}
   t.is(build(volumes, rows, 'INDEX', dates).payload, null)
-  rows.forEach((row, i) => { row.value = String(25 + i) })
-  const {payload, reviewEntries} = build(volumes, rows, 'INDEX', {...dates, readingDate: '2026-01-18'})
+  rows[0].value = '25'
+  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
+  rows[1].value = '26'
+  const {payload, reviewEntries} = build(volumes, rows, 'INDEX', dates)
   t.is(payload.readingDate, '2026-01-18')
   t.false(Object.hasOwn(payload, 'periodEndDate'))
   t.deepEqual(reviewEntries.map(row => [row.before.type, row.after.type, row.after.readingDate]), [
@@ -269,11 +271,13 @@ test('une déclaration en volumes convertie en index utilise une seule nouvelle 
 test('chaque type conserve son propre brouillon, une valeur doit être ressaisie lors de la conversion', t => {
   for (const [from, to] of [['INDEX', 'VOLUME'], ['VOLUME', 'INDEX']]) {
     const switched = switchQuickRowValue({...otherCounting, value: '20'}, from, to)
-    const cleared = switchQuickRowValue({...switched, value: ''}, to, from)
+    const cleared = switchQuickRowValue({...switched, value: '', removed: true}, to, from)
     t.is(switched.value, '')
     t.is(cleared.value, '20')
     t.true(hasQuickEditorMeasure(cleared))
-    t.is(switchQuickRowValue(cleared, from, to).value, '')
+    const convertedAgain = switchQuickRowValue(cleared, from, to)
+    t.is(convertedAgain.value, '')
+    t.true(convertedAgain.removed)
     t.is(switchQuickRowValue({...cleared, value: '0'}, from, to).value, '')
   }
 })

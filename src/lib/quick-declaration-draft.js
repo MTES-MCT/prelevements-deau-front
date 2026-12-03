@@ -2,8 +2,9 @@ import {formatDateInput, parseDateInput} from './date-range.js'
 import {withCountingCode} from './exploitation-identity.js'
 
 export function switchQuickRowValue(row, from, to) {
-  const valueDrafts = {...row.valueDrafts, [from]: row.value}
-  return {...row, valueDrafts, value: valueDrafts[to] ?? ''}
+  const valueDrafts = {...row.valueDrafts, [from]: {value: row.value, removed: row.removed}}
+  const next = valueDrafts[to] ?? {value: '', removed: row.removed}
+  return {...row, valueDrafts, ...next}
 }
 
 export function createQuickEditorRows(declaration) {
@@ -38,7 +39,7 @@ export function hasQuickEditorMeasure(row) {
 export function getQuickMeasureBadge(original, row, measurementType, originalType) {
   if (!hasQuickEditorMeasure(row)) {
     if (!original) return null
-    return measurementType !== originalType && !row.removed ? 'À renseigner' : 'Supprimé'
+    return measurementType !== originalType && !row.removed ? null : 'Supprimé'
   }
   if (!original) return 'Ajouté'
   return measurementType !== originalType || Number(row.value) !== Number(original.value) ? 'Modifié' : null
@@ -162,7 +163,7 @@ export function buildQuickEditorDraft(declaration, rows, measurementType, draftD
       })
     }
     if (!active && original && !row.removed && measurementType !== declaration.measurementType) {
-      errors.push(`${label} — Saisissez la nouvelle valeur ou retirez explicitement la ligne.`)
+      errors.push(`${label} — ${measurementType === 'INDEX' ? 'Saisissez le chiffre lu sur le compteur.' : 'Saisissez le volume pour la période choisie.'}`)
     }
     if (!active) continue
     if (String(row.value).endsWith('.') || !Number.isFinite(value) || value < 0) {

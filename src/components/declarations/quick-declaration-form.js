@@ -631,7 +631,8 @@ const QuickDeclarationEntryRow = ({
   const editLabel = correction && `Modifier la saisie de ${correction.label}`
   const original = correction?.original
   const badge = correction && getQuickMeasureBadge(original, row, measurementType, correction.originalType)
-  const showInitial = original && (badge || correction.showOriginalDates)
+  const isConvertingMeasure = original && correction.originalType !== measurementType
+  const showInitial = original && (isConvertingMeasure || badge || correction.showOriginalDates)
   const meter = correction && (point.compteurName || point.serialNumber)
   const lastReadingLabel = isIndexMeasurement && (!correction || !row.changed) ? getLastReadingLabel(point) : null
   const lastVolumePeriodLabel = isIndexMeasurement ? null : getLastVolumePeriodLabel(point)
@@ -899,10 +900,10 @@ const QuickDeclarationEntryRow = ({
             disabled={inputsDisabled}
             readOnly={valueReadOnly}
             value={formatNumberInput(row.value)}
-            placeholder={correction ? 'Aucune' : '0'}
+            placeholder={correction ? (isConvertingMeasure && !row.removed ? '' : 'Aucune') : '0'}
             onFocus={() => setActivePointId(pointId)}
             onBlur={correction ? () => setIsEditingMeasure(false) : undefined}
-            onChange={event => { if (!valueReadOnly) handleValueChange(pointId, event) }}
+            onChange={event => { if (!valueReadOnly) handleValueChange(pointId, event, row.value) }}
             onKeyDown={event => {
               if (event.key === 'Enter') {
                 event.preventDefault()
@@ -930,11 +931,6 @@ const QuickDeclarationEntryRow = ({
       </div>
       {correction && (
         <div className='flex flex-wrap items-center justify-end gap-1 md:flex-col md:items-end'>
-          {original && correction.originalType !== measurementType && !row.removed && (
-            <Button type='button' size='small' priority='tertiary no outline' disabled={inputsDisabled}
-              nativeButtonProps={{'aria-label': `Retirer la ligne de ${correction.label}`}}
-              onClick={() => updateRow(pointId, {value: '', removed: true})}>Retirer la ligne</Button>
-          )}
           {badge && <span className={classNames('fr-badge fr-badge--sm fr-badge--no-icon', MEASURE_BADGE_CLASSES[badge])}>{badge}</span>}
           <Button
             type='button'
@@ -1119,7 +1115,7 @@ const QuickDeclarationEntriesPanel = ({
       {hasAnyValue && validationErrors.length > 0 && (
         <Alert className='fr-mb-2w' severity='error' title='Saisie incomplète' description={validationErrors[0]} />
       )}
-      {isCorrection && !hasAnyValue && <p role='status'>Toutes les mesures seront retirées de cette déclaration.</p>}
+      {isCorrection && !hasAnyValue && validationErrors.length === 0 && <p role='status'>Toutes les mesures seront retirées de cette déclaration.</p>}
       {review}
       {!isCorrection && !hasAnyValue && <p className='fr-hint-text fr-mt-1w'>Saisissez au moins {isIndexMeasurementType(measurementType) ? 'un index' : 'un volume'} pour soumettre.</p>}
     </>
@@ -1385,14 +1381,15 @@ const QuickDeclarationForm = ({
     }
   }, [entryPoints, focusPoint])
 
-  const handleValueChange = useCallback((pointId, event) => {
+  const handleValueChange = useCallback((pointId, event, previousValue) => {
     const editableCharactersCount = countEditableNumberCharacters(
       event.target.value,
       event.target.selectionStart ?? event.target.value.length
     )
     const value = normalizeNumberInput(event.target.value)
+    if (correction && value === '' && (event.target.value !== '' || previousValue === '')) return
 
-    updateRow(pointId, {value, removed: false})
+    updateRow(pointId, {value, removed: Boolean(correction) && value === ''})
 
     requestAnimationFrame(() => {
       const input = inputRefs.current[pointId]
@@ -1404,7 +1401,7 @@ const QuickDeclarationForm = ({
       const position = getFormattedCaretPosition(formatNumberInput(value), editableCharactersCount)
       input.setSelectionRange(position, position)
     })
-  }, [updateRow])
+  }, [correction, updateRow])
 
   const {entries, validationErrors, correctionDraft} = useMemo(() => {
     if (correction) {
@@ -1509,7 +1506,7 @@ const QuickDeclarationForm = ({
     isUsageNameSaving,
     validationErrors
   })
-  const submitButtonLabel = correction ? 'Vérifier les modifications' : getSubmitButtonLabel(entries.length, measurementType)
+  const submitButtonLabel = correction ? 'Valider les modifications' : getSubmitButtonLabel(entries.length, measurementType)
   const creationPayload = useMemo(() => !correction && canSubmit ? {
     declarantUserId: targetDeclarantUserId,
     measurementType,
@@ -1577,9 +1574,10 @@ const QuickDeclarationForm = ({
             />
 
             {isConverting && (
-              <Alert className='fr-mb-2w' severity='info' title='Changement de type pour toute la déclaration'
+              <Alert className='fr-mb-2w' severity='info'
+                title={measurementType === 'INDEX' ? 'Vous passez cette déclaration en index.' : 'Vous passez cette déclaration en volumes.'}
                 description={measurementType === 'INDEX'
-                  ? 'Indiquez la date du relevé et saisissez le chiffre lu sur chaque compteur. Les volumes saisis dans cette déclaration seront retirés.'
+                  ? 'Saisissez le chiffre lu sur chaque compteur à la date choisie. Les volumes déclarés seront retirés.'
                   : 'Choisissez la période et saisissez le volume de chaque point. Les index de cette déclaration seront retirés.'} />
             )}
             <QuickDeclarationStatusAlerts
@@ -1635,6 +1633,7 @@ const QuickDeclarationForm = ({
           review={(
             <QuickDeclarationReview
               declarationId={declaration?.id}
+              cancelHref={correction ? returnHref : undefined}
               originalDates={correction ? {type: declaration.measurementType, ...getQuickMeasurementDates(declaration.measurementType, correction.initial.dates)} : null}
               payload={payload}
               seriesLabels={seriesLabels}
@@ -1654,7 +1653,6 @@ const QuickDeclarationForm = ({
           onUsageNameSaved={handleUsageNameSaved}
           onUsageNameSavingChange={handleUsageNameSavingChange}
         />
-        {correction && <a className='fr-btn fr-btn--secondary fr-mt-1w' href={returnHref}>Annuler</a>}
       </QuickDeclarationLayout>
 
       <UnsavedPreleveurChangeModal
