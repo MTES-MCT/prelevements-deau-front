@@ -122,7 +122,10 @@ test('une erreur masque les anciennes lignes et réessaie uniquement la page dem
   const token = await authenticate(context, 'retry')
   await page.goto(`${frontUrl}/mes-declarations`)
   await expect(rows(page)).toHaveCount(25)
-  await navigation(page).getByRole('button', {name: 'Suivant', exact: true}).click()
+  const next = navigation(page).getByRole('button', {name: 'Suivant', exact: true})
+  // React attaches the click handler after rendering the first 25 rows on the server.
+  await expect(next).not.toHaveJSProperty('onclick', null)
+  await next.click()
   await expect(page.getByRole('heading', {name: 'Déclarations indisponibles', exact: true})).toBeVisible()
   await expect(rows(page)).toHaveCount(0)
   await page.getByRole('button', {name: 'Réessayer', exact: true}).click()

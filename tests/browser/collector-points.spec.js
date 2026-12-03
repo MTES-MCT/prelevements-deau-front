@@ -455,6 +455,8 @@ test('gestion du déclarant : annuler invitation et suppression ne déclenche au
   await page.goto(`${frontUrl}/declarants/${ids.collector}/gestion`)
   const notification = page.getByRole('region', {name: 'Notification du compte', exact: true})
   const invite = notification.getByRole('button', {name: 'Envoyer le mail de compte', exact: true})
+  // The management cards share a React tree. This action becomes enabled after hydration.
+  await expect(page.getByRole('button', {name: 'Ajouter un type', exact: true})).toBeEnabled()
   await invite.click()
   await expect(notification.getByText(/Confirmer l’envoi du mail de création de compte/)).toBeVisible()
   await assertNoHorizontalOverflow(page)
