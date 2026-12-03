@@ -15,7 +15,7 @@ import {createValidationError, getErrorMessage} from '@/lib/action-errors.js'
 import {REUNION_FILE_TYPES} from '@/lib/native-declaration.js'
 import {createLocalSeriesRegistry} from '@/lib/local-series-registry.js'
 import {getMyDeclarationSubmissionSuccessURL} from '@/lib/urls.js'
-import {createDeclarationAction, revalidateDeclarationPaths} from '@/server/actions/declarations.js'
+import {createDeclarationAction} from '@/server/actions/declarations.js'
 
 moment.locale('fr')
 
@@ -138,7 +138,7 @@ function getUnavailableDeclarationAlertProps({
   return null
 }
 
-const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
+const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSubmitting}) => {
   const initialDeclarationTypeCode = allowedDeclarationTypes.length === 1
     ? allowedDeclarationTypes[0].code
     : ''
@@ -148,7 +148,7 @@ const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
   const [validationResult, setValidationResult] = useState(null)
   const [comment, setComment] = useState('')
 
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submitLock = useRef(false)
   const [submitResult, setSubmitResult] = useState(null)
 
   const registryRef = useRef(createLocalSeriesRegistry())
@@ -161,7 +161,6 @@ const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
   const resetFileForm = useCallback(() => {
     setFiles([])
     setValidationResult(null)
-    setIsSubmitting(false)
     setSubmitResult(null)
 
     registryRef.current.clear(LOCAL_SERIES_PREFIX)
@@ -222,6 +221,8 @@ const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
       && validationResult.validationStatus !== 'error'
 
   const submitDeclaration = useCallback(async () => {
+    if (submitLock.current) return
+    submitLock.current = true
     setIsSubmitting(true)
     setSubmitResult(null)
 
@@ -255,24 +256,22 @@ const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
         throw {code: 'INVALID_RESPONSE'}
       }
 
-      await revalidateDeclarationPaths(result.data.data.id)
-
       setSubmitResult({
         status: 'success',
-        message: 'Déclaration soumise avec succès.'
+        message: 'Ouverture du suivi de votre déclaration…'
       })
 
-      window.location.href = getMyDeclarationSubmissionSuccessURL(result.data.data)
+      window.location.replace(getMyDeclarationSubmissionSuccessURL(result.data.data))
     } catch (error) {
       console.error(error)
       setSubmitResult({
         status: 'error',
         message: getErrorMessage(error)
       })
-    } finally {
+      submitLock.current = false
       setIsSubmitting(false)
     }
-  }, [files, selectedDeclarationType, validationResult, comment])
+  }, [files, selectedDeclarationType, validationResult, comment, setIsSubmitting])
 
   const unavailableAlertProps = getUnavailableDeclarationAlertProps({
     allowedDeclarationTypes
@@ -284,7 +283,7 @@ const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
 
   return (
     <>
-      <div className='fr-mt-2w fr-mb-2w'>
+      <fieldset disabled={isSubmitting} className='m-0 min-w-0 border-0 p-0 fr-mt-2w fr-mb-2w'>
         <ValidateurForm
           allowedDeclarationTypes={allowedDeclarationTypes}
           comment={comment}
@@ -295,23 +294,24 @@ const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
           onCommentChange={setComment}
           onDeclarationTypeChange={handleDeclarationTypeChange}
         />
-      </div>
+      </fieldset>
 
       {validationResult && files.length > 0 && (
         <div className='fr-mt-2w fr-mb-2w'>
-          {validationResult.validationStatus === 'pending' ? (
-            <Alert severity='info' title='Fichiers prêts à être déposés' description='Le contenu sera vérifié après le dépôt.' />
-          ) : <FileValidationResult
-            fileName={getDisplayFileName(files)}
-            validationStatus={validationResult.validationStatus}
-            errors={validationResult.errors}
-          />}
-
-          {isSubmitting && (
-            <p className='fr-mt-2w fr-mb-0' role='status' aria-live='polite'>
-              Vérification des fichiers en cours…
-            </p>
-          )}
+          <div aria-live='polite' aria-atomic='true'>
+            {isSubmitting && (
+              submitResult?.status === 'success'
+                ? <Alert severity='success' title='Dépôt enregistré' description={submitResult.message} />
+                : <Alert severity='info' title='Dépôt en cours' description='Gardez cette page ouverte pendant l’envoi et le contrôle antivirus. Après une période d’inactivité, ce contrôle peut prendre plus d’une minute.' />
+            )}
+            {!isSubmitting && !submitResult && (validationResult.validationStatus === 'pending' ? (
+              <Alert severity='info' title='Fichiers prêts à être déposés' description='Le contenu sera vérifié après le dépôt.' />
+            ) : <FileValidationResult
+              fileName={getDisplayFileName(files)}
+              validationStatus={validationResult.validationStatus}
+              errors={validationResult.errors}
+            />)}
+          </div>
 
           <div className='fr-mt-2w flex gap-2 items-center'>
             <Button
@@ -330,14 +330,6 @@ const NewDeclarationForm = ({allowedDeclarationTypes = []}) => {
               Réinitialiser
             </Button>
           </div>
-
-          {submitResult?.status === 'success' && (
-            <Alert
-              severity='success'
-              title='Soumission effectuée'
-              description={submitResult.message}
-            />
-          )}
 
           {submitResult?.status === 'error' && (
             <Alert

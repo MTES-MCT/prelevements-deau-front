@@ -84,6 +84,7 @@ const NewDeclarationEntry = ({
   const fileAvailable = useMemo(() => allowedDeclarationTypes.length > 0, [allowedDeclarationTypes])
 
   const [mode, setMode] = useState(quickAvailable ? 'quick' : 'file')
+  const [fileSubmitting, setFileSubmitting] = useState(false)
   const [quickDeclarationDirty, setQuickDeclarationDirty] = useState(false)
   const shouldConfirmLeaveQuickDeclaration = mode === 'quick' && quickDeclarationDirty
   const skipQuickDeclarationLeaveConfirmationRef = useRef(false)
@@ -95,6 +96,18 @@ const NewDeclarationEntry = ({
     skipQuickDeclarationLeaveConfirmationRef.current = true
     setQuickDeclarationDirty(false)
   }, [])
+
+  const lastUploadPreparation = useRef(0)
+  useEffect(() => {
+    if (mode !== 'file' || !fileAvailable || Date.now() - lastUploadPreparation.current < 60_000) return
+    lastUploadPreparation.current = Date.now()
+    // Send no file. An independent request lets the user submit while the scanner starts.
+    void fetch('/api/declarations/prepare-upload', {
+      method: 'POST',
+      headers: {'X-Requested-With': 'XMLHttpRequest'},
+      mode: 'same-origin'
+    }).catch(() => {})
+  }, [mode, fileAvailable])
 
   const changeMode = useCallback(nextMode => {
     if (nextMode === mode) {
@@ -232,6 +245,7 @@ const NewDeclarationEntry = ({
               label: 'Saisie rapide',
               nativeInputProps: {
                 checked: mode === 'quick',
+                disabled: fileSubmitting,
                 onChange: () => changeMode('quick')
               }
             },
@@ -240,6 +254,7 @@ const NewDeclarationEntry = ({
               label: 'Dépôt de fichier',
               nativeInputProps: {
                 checked: mode === 'file',
+                disabled: fileSubmitting,
                 onChange: () => changeMode('file')
               }
             }
@@ -259,6 +274,8 @@ const NewDeclarationEntry = ({
         />
       ) : (
         <NewDeclarationForm
+          isSubmitting={fileSubmitting}
+          setIsSubmitting={setFileSubmitting}
           allowedDeclarationTypes={allowedDeclarationTypes}
         />
       )}
