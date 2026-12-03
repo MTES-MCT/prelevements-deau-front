@@ -89,7 +89,7 @@ const usageOptions = [
 
 function missingPointFixture(n) {
   return {
-    id: missingPointId(n), name: 'Point synthétique ' + n, flowType: n % 2 ? 'PRELEVEMENT' : 'REJET',
+    id: missingPointId(n), name: 'Point synthétique ' + n, flowType: 'PRELEVEMENT',
     communeName: n % 2 ? 'Eymet' : 'Branne', canReadDetail: n !== 2,
     usages: n === 1 ? usageOptions : [usageOptions[n % 2]],
     establishments: n === 1 ? [{name: 'Verger du Levant', countingCodes: ['EX-101', 'EX-103']}, {name: 'Ferme des Prés', countingCodes: ['EX-102']}]

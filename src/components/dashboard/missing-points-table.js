@@ -1,7 +1,6 @@
 import Link from 'next/link'
 
 import {UsageChip} from '@/components/exploitations/exploitation-usage-chips.js'
-import {getPointFlowTypeLabel} from '@/lib/point-flow-types.js'
 import {getPointPrelevementURL} from '@/lib/urls.js'
 import {getUsageKey} from '@/lib/water-uses.js'
 
@@ -31,7 +30,7 @@ function Establishments({items = []}) {
 
 export default function MissingPointsTable({points, returnTo}) {
   return (
-    <table aria-label='Points sans déclaration' role='table' className='block w-full table-fixed border-collapse border border-[var(--border-default-grey)] bg-[var(--background-default-grey)] text-left text-sm text-[var(--text-default-grey)] md:table'>
+    <table aria-label='Points de prélèvement sans déclaration' role='table' className='block w-full table-fixed border-collapse border border-[var(--border-default-grey)] bg-[var(--background-default-grey)] text-left text-sm text-[var(--text-default-grey)] md:table'>
       <thead role='rowgroup' className='sr-only border-b-2 border-[var(--border-plain-grey)] bg-[var(--background-contrast-grey)] md:not-sr-only md:table-header-group'>
         <tr role='row'>
           <th scope='col' className={heading + ' w-[27%]'}>Point</th>
@@ -49,7 +48,6 @@ export default function MissingPointsTable({points, returnTo}) {
                 {point.canReadDetail === true
                   ? <Link className='fr-link font-semibold' href={getPointPrelevementURL(point, {searchParams: {returnTo}})} prefetch={false}>{name}</Link>
                   : <span>{name}</span>}
-                <span className='mt-0.5 block text-xs font-normal text-[var(--text-mention-grey)]'>{getPointFlowTypeLabel(point)}</span>
               </th>
               <td role='cell' className={cell}>
                 <span aria-hidden='true' className={mobileLabel}>Commune</span>
