@@ -78,7 +78,10 @@
         "argparse": "2.0.1"
       }
     },
-    "minimatch@10.2.6": "11.0.1",
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.1.0"
+    },
+    "minimatch@10.2.6": "11.0.10",
     "glob@13.0.6": "14.0.7"
   },
   "packageManager": "npm@11.19.1",
