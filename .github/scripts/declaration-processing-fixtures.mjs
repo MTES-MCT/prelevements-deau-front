@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto'
+import {documentUploadErrors as antivirusErrors} from './document-upload-fixtures.mjs'
 import {getFixtureImpersonation} from './impersonation-fixture.mjs'
 
 // Synthetic state, isolated by test token. No real database, file, job or mail.
@@ -70,7 +72,12 @@ export async function handleDeclarationProcessingFixture(request, send) {
   }
   const state = sessions.get(authorization)
   if (pathname === '/api/__declaration-processing-state') {
-    if (request.method === 'PATCH') {
+    if (request.method === 'POST') {
+      state.releasePreparation?.()
+      state.releaseUpload?.()
+      delete state.releasePreparation
+      delete state.releaseUpload
+    } else if (request.method === 'PATCH') {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
       const body = JSON.parse(Buffer.concat(chunks).toString())
@@ -88,6 +95,45 @@ export async function handleDeclarationProcessingFixture(request, send) {
   }
   const declarationPath = `/api/declarations/${declarationProcessingIds.declaration}`
   const sourcePath = `/api/sources/${declarationProcessingIds.source}`
+  if (authorization.includes('-depot-')) {
+    if (pathname === '/api/declarations/allowed-types') return respond(200, {
+      success: true, data: [{code: 'reunion_multi_param', name: 'Réunion — suivi des prélèvements'}, {code: 'reunion_camion_citerne', name: 'Réunion — camion-citerne'}],
+      meta: {declarantRole: 'PRELEVEUR', canCreateQuickDeclaration: true}
+    })
+    if (pathname === '/api/declarations/quick/context') return respond(200, {success: true, data: {points: [], usageOptions: []}})
+    if (pathname === '/api/declarations/prepare-upload' && request.method === 'POST') {
+      let bytes = 0
+      for await (const chunk of request) bytes += chunk.length
+      state.preparations ??= []
+      const preparation = {bytes, finished: false}
+      state.preparations.push(preparation)
+      if (authorization.includes('-depot-lent-')) {
+        await new Promise(resolve => { state.releasePreparation = resolve })
+      }
+      preparation.finished = true
+      return respond(authorization.includes('-depot-unavailable-') ? 503 : 204)
+    }
+    if (pathname === '/api/declarations' && request.method === 'POST') {
+      const form = await new Response(request, {headers: {'Content-Type': request.headers['content-type']}}).formData()
+      const files = await Promise.all(form.getAll('files').map(async file => ({
+        name: file.name, sha256: createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex')
+      })))
+      state.uploads ??= []
+      state.uploads.push({type: form.get('type'), comment: form.get('comment'), fileTypes: form.getAll('fileTypes'), files})
+      if (authorization.includes('-depot-lent-') && state.uploads.length === 1) {
+        await new Promise(resolve => { state.releaseUpload = resolve })
+      }
+      const error = Object.entries(antivirusErrors).find(([name]) => authorization.includes(`-depot-${name}-`))?.[1]
+      if (error && state.uploads.length === 1) return respond(error.code, error)
+      state.receipt = {
+        id: declarationProcessingIds.declaration, code: 'DEPOT01', dataSourceType: 'SPREADSHEET', type: form.get('type'),
+        createdAt: '2026-10-19T12:00:00.000Z', processingStatus: 'QUEUED',
+        files: files.map((file, i) => ({id: `file-${i}`, filename: file.name, type: form.get('type')}))
+      }
+      return respond(201, {success: true, data: state.receipt})
+    }
+    if (pathname === declarationPath) return respond(state.receipt ? 200 : 404, {success: Boolean(state.receipt), data: state.receipt})
+  }
   if (authorization.includes('-withdrawal-')) {
     const file = 'declaration-synthetique.xlsx'
     const empty = authorization.includes('-withdrawal-empty-')
