@@ -478,7 +478,7 @@ const RegisteredPrelevementsSection = ({
 }) => (
   <section className={`border border-gray-200 bg-white p-5 md:p-6 ${className}`}>
     <div className='mb-5 flex flex-col gap-4 md:flex-row md:items-start md:justify-between'>
-      <h3 className='fr-h3 fr-mb-0'>Points de prélèvement et de rejet déclarés</h3>
+      <h3 className='fr-h3 fr-mb-0'>Prélèvements enregistrés sur PE</h3>
 
       <div className='flex w-full flex-col gap-2 md:ml-auto md:w-auto md:flex-row md:items-start md:justify-end'>
         <SegmentedControl
@@ -522,7 +522,7 @@ const RegisteredPrelevementsSection = ({
         {Number.isInteger(data.totalPointsCount) && (
           <p className='flex flex-wrap items-baseline gap-x-3 border-b border-gray-200 pb-4'>
             <strong className='text-3xl tabular-nums'>{getDeclarationProgress(data)} %</strong>
-            <span>des points ont été déclarés sur Partageons l’Eau · <strong>{formatCount(data.declaredPointsCount, 'point', 'points')} sur {data.totalPointsCount}</strong></span>
+            <span>des points de prélèvement ont été déclarés sur Partageons l’Eau · <strong>{formatCount(data.declaredPointsCount, 'point', 'points')} sur {data.totalPointsCount}</strong></span>
           </p>
         )}
         <ul className='m-0 list-none space-y-3 p-0'>
@@ -548,7 +548,7 @@ const RegisteredPrelevementsSection = ({
         )}
       </>
     ) : (
-      <p className='fr-text--sm fr-mb-0'>Aucun point à comptabiliser sur ce territoire.</p>
+      <p className='fr-text--sm fr-mb-0'>Aucun point de prélèvement à comptabiliser sur ce territoire.</p>
     )}
   </section>
 )
