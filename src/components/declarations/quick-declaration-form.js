@@ -1530,7 +1530,7 @@ const QuickDeclarationForm = ({
   const changeMeasurementType = nextType => {
     if (measurementType === nextType) return
     setRows(previous => Object.fromEntries(Object.entries(previous).map(([id, row]) => [
-      id, switchQuickRowValue(row, measurementType, nextType, declaration?.measurementType)
+      id, switchQuickRowValue(row, measurementType, nextType, Boolean(declaration))
     ])))
     setMeasurementType(nextType)
   }
@@ -1578,7 +1578,7 @@ const QuickDeclarationForm = ({
                 title={measurementType === 'INDEX' ? 'Vous passez cette déclaration en index.' : 'Vous passez cette déclaration en volumes.'}
                 description={measurementType === 'INDEX'
                   ? 'Vérifiez que chaque valeur reportée correspond à l’index lu sur le compteur à la date choisie. Effacez la valeur pour retirer la mesure de ce point.'
-                  : 'Choisissez la période et saisissez le volume de chaque point. Les index de cette déclaration seront retirés.'} />
+                  : 'Choisissez la période et vérifiez que chaque valeur reportée correspond au volume de cette période. Effacez la valeur pour retirer la mesure de ce point.'} />
             )}
             <QuickDeclarationStatusAlerts
               context={context}

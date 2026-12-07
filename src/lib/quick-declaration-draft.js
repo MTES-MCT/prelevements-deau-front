@@ -1,10 +1,9 @@
 import {formatDateInput, parseDateInput} from './date-range.js'
 import {withCountingCode} from './exploitation-identity.js'
 
-export function switchQuickRowValue(row, from, to, originalType) {
+export function switchQuickRowValue(row, from, to, isCorrection = false) {
   const valueDrafts = {...row.valueDrafts, [from]: {value: row.value, removed: row.removed}}
-  const carryVolumeToIndex = originalType === 'VOLUME' && to === 'INDEX'
-  const next = valueDrafts[to] ?? {value: carryVolumeToIndex ? row.value : '', removed: row.removed}
+  const next = valueDrafts[to] ?? {value: isCorrection ? row.value : '', removed: row.removed}
   return {...row, valueDrafts, ...next}
 }
 

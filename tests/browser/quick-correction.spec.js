@@ -211,7 +211,7 @@ test('le déclarant peut convertir et retirer la dernière ligne, l’administra
   await page.goto(`${front}/mes-declarations/${ids.declaration}`)
   await openCorrection(page, 'Modifier ma déclaration')
   await chooseMeasurementType(page, 'Volume')
-  await expect(quantity(page, '001', 'Volume')).toHaveValue('')
+  await expect(quantity(page, '001', 'Volume')).toHaveValue('125')
   await expect(quantity(page, '001', 'Volume')).toHaveJSProperty('readOnly', true)
   await chooseSeptemberPeriod(page, 1, 16)
   await fillMeasurement(page, '001', '45', 'Volume')
@@ -302,8 +302,7 @@ test('une valeur à zéro se saisit sur un comptage déjà présent, sans modifi
   await expect(addedBadge).toBeVisible()
   await expect(verify).toBeEnabled()
   await chooseMeasurementType(page, 'Volume')
-  const blankVolume = quantity(page, '002', 'Volume')
-  await expect(blankVolume).toHaveValue('')
+  await expect(quantity(page, '002', 'Volume')).toHaveValue('5')
   await fillMeasurement(page, '002', '', 'Volume')
   await chooseMeasurementType(page, 'Relevé d’index')
   await expect(blankValue).toHaveValue('5')
@@ -444,16 +443,17 @@ test('une date puis une période déplacent ensemble les mesures de deux points'
   await page.goto(edit)
   await chooseMeasurementType(page, 'Volume')
   await chooseSeptemberPeriod(page, 3, 18)
-  await fillMeasurement(page, '001', '23', 'Volume')
-  await fillMeasurement(page, '002', '31', 'Volume')
+  await expect(quantity(page, '001', 'Volume')).toHaveValue('125')
+  await expect(quantity(page, '002', 'Volume')).toHaveValue('230')
+  await fillMeasurement(page, '002', '', 'Volume')
   await verify.click()
   await expect(review).toContainText('Volumes du 03/09/2026 au 18/09/2026')
   await expect(review.getByText('Type modifié', {exact: true})).toBeVisible()
   await expect(review.getByRole('region')).toHaveCount(2)
   await review.getByRole('button', {name: 'Confirmer la modification'}).click()
   await expect(page.getByText('La déclaration a été modifiée.')).toBeVisible()
-  expect((await state()).entries.map(row => [row.periodStartDate, row.periodEndDate])).toEqual([
-    ['2026-09-03', '2026-09-18'], ['2026-09-03', '2026-09-18']
+  expect((await state()).entries.map(row => [row.value, row.periodStartDate, row.periodEndDate])).toEqual([
+    [125, '2026-09-03', '2026-09-18']
   ])
 })
 
