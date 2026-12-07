@@ -251,7 +251,7 @@ test('le déclarant peut convertir et retirer la dernière ligne, l’administra
   }
 })
 
-test('passer deux volumes en index conserve les mesures jusqu’à leur correction explicite', async ({page, context}) => {
+test('passer deux volumes en index reporte leurs valeurs et permet de retirer un seul relevé en l’effaçant', async ({page, context}) => {
   const state = await session(context, 'DECLARANT', 'multi-volumes')
   await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
   await chooseMeasurementType(page, 'Relevé d’index')
@@ -266,23 +266,20 @@ test('passer deux volumes en index conserve les mesures jusqu’à leur correcti
   await expect(removedAll).toHaveCount(0)
   const validate = page.getByRole('button', {name: 'Valider les modifications', exact: true})
   await page.getByLabel('Date du relevé d’index').fill('2026-09-15')
-  await pencil(page, '002').click()
-  await quantity(page, '002').press('Backspace')
-  await expect(discharge.getByText('Supprimé', {exact: true})).toHaveCount(0)
-  await expect(removedAll).toHaveCount(0)
-  await fillMeasurement(page, '001', '0')
-  await expect(validate).toBeDisabled()
-  await fillMeasurement(page, '002', '432')
+  await expect(quantity(page, '001')).toHaveValue(/^2\s?217$/)
+  await expect(quantity(page, '002')).toHaveValue(/^1\s?500$/)
   await expect(validate).toBeEnabled()
-  await quantity(page, '002').clear()
+  await fillMeasurement(page, '002', '')
   await expect(discharge.getByText('Supprimé', {exact: true})).toBeVisible()
+  await expect(removedAll).toHaveCount(0)
+  await expect(validate).toBeEnabled()
   await validate.click()
   const review = correctionReview(page)
   await expect(review).toBeVisible()
   expect((await state()).measurementType).toBe('VOLUME')
   await review.getByRole('button', {name: 'Confirmer la modification'}).click()
   await expect(page.getByText('La déclaration a été modifiée.')).toBeVisible()
-  expect((await state()).entries).toEqual([expect.objectContaining({id: ids.row, value: 0, readingDate: '2026-09-15'})])
+  expect((await state()).entries).toEqual([expect.objectContaining({id: ids.row, value: 2217, readingDate: '2026-09-15'})])
 })
 
 test('une valeur à zéro se saisit sur un comptage déjà présent, sans modifier la liste des points', async ({page, context}) => {

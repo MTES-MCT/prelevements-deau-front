@@ -253,22 +253,30 @@ test('convertir préserve les brouillons de chaque type, y compris un ajout à z
   t.deepEqual(build(declaration, restored.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME')), 'VOLUME', dates).payload, payload)
 })
 
-test('une déclaration en volumes convertie en index utilise une seule nouvelle date', t => {
-  const rows = createQuickEditorRows(volumes).map(row => switchQuickRowValue(row, 'VOLUME', 'INDEX'))
+test('passer une déclaration en index reporte chaque volume, même zéro, puis permet de retirer des mesures', t => {
+  const initial = createQuickEditorRows({...volumes, emptyEntries: [otherCounting]})
+  const convert = row => switchQuickRowValue(row, 'VOLUME', 'INDEX', volumes.measurementType)
+  const rows = initial.map(convert)
+  t.deepEqual(rows.map(row => row.value), ['10', '0', ''])
+  t.is(build(volumes, rows, 'INDEX').payload, null)
   const dates = {...getQuickEditorInitialDates(volumes).dates, readingDate: '2026-01-18'}
-  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
-  rows[0].value = '25'
-  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
-  rows[1].value = '26'
+  t.deepEqual(build(volumes, rows, 'INDEX', dates).payload.entries.map(row => [row.id, row.value]), [['a', 10], ['b', 0]])
+  Object.assign(rows[0], {value: '', removed: true})
   const {payload, reviewEntries} = build(volumes, rows, 'INDEX', dates)
   t.is(payload.readingDate, '2026-01-18')
   t.false(Object.hasOwn(payload, 'periodEndDate'))
-  t.deepEqual(reviewEntries.map(row => [row.before.type, row.after.type, row.after.readingDate]), [
-    ['VOLUME', 'INDEX', '2026-01-18'], ['VOLUME', 'INDEX', '2026-01-18']
+  t.deepEqual(payload.entries.map(row => [row.id, row.value]), [['b', 0]])
+  t.deepEqual(reviewEntries.map(row => [row.before.type, row.after?.type, row.after?.readingDate]), [
+    ['VOLUME', undefined, undefined], ['VOLUME', 'INDEX', '2026-01-18']
   ])
+  const restored = rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME', volumes.measurementType))
+  t.deepEqual(restored.map(row => row.value), ['10', '0', ''])
+  t.deepEqual(build(volumes, restored.map(convert), 'INDEX', dates).payload, payload)
+  Object.assign(rows[1], {value: '', removed: true})
+  t.deepEqual(build(volumes, rows, 'INDEX', dates).payload.entries, [])
 })
 
-test('chaque type conserve son propre brouillon, une valeur doit être ressaisie lors de la conversion', t => {
+test('en création, chaque type conserve son propre brouillon et le nouveau type démarre vide', t => {
   for (const [from, to] of [['INDEX', 'VOLUME'], ['VOLUME', 'INDEX']]) {
     const switched = switchQuickRowValue({...otherCounting, value: '20'}, from, to)
     const cleared = switchQuickRowValue({...switched, value: '', removed: true}, to, from)

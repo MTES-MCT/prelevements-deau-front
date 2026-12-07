@@ -286,23 +286,21 @@ export default function QuickDeclarationReview({declarationId = null, cancelHref
     }
   }
 
-  const checkStatus = !isEditing && payload && !preview
-    ? <p role='status'>Vérification des volumes en cours…</p>
-    : preview?.error && (
-      <Alert className='fr-my-2w' severity='error' title='Vérification impossible' description={(
-        <>
-          <p>{preview.error}</p>
-          {isEditing && Number(preview.code) === 409 ? (
-            <>
-              <p>Recharger la déclaration effacera les modifications en cours.</p>
-              <Button priority='secondary' onClick={() => window.location.reload()}>Recharger la déclaration</Button>
-            </>
-          ) : (
-            <Button priority='secondary' onClick={() => setAttempt(previous => previous + 1)}>Réessayer la vérification</Button>
-          )}
-        </>
-      )} />
-    )
+  const checkError = preview?.error && (
+    <Alert className='fr-my-2w' severity='error' title='Vérification impossible' description={(
+      <>
+        <p>{preview.error}</p>
+        {isEditing && Number(preview.code) === 409 ? (
+          <>
+            <p>Recharger la déclaration effacera les modifications en cours.</p>
+            <Button priority='secondary' onClick={() => window.location.reload()}>Recharger la déclaration</Button>
+          </>
+        ) : (
+          <Button priority='secondary' onClick={() => setAttempt(previous => previous + 1)}>Réessayer la vérification</Button>
+        )}
+      </>
+    )} />
+  )
 
   return (
     <>
@@ -312,7 +310,7 @@ export default function QuickDeclarationReview({declarationId = null, cancelHref
         {cancelHref && <Button priority='secondary' linkProps={{href: cancelHref}}>Annuler</Button>}
       </div>
       <div aria-live='polite'>
-        {checkStatus}
+        {checkError}
         <PreviewWarnings groups={groups} payload={payload} declarationId={declarationId} originalDates={originalDates} />
       </div>
       <DeclarationReviewDialog modal={modal} action={isEditing ? 'edit' : 'create'} onConfirm={save} pending={saving}
@@ -320,7 +318,7 @@ export default function QuickDeclarationReview({declarationId = null, cancelHref
           <strong>{dates.title}</strong>{!isEditing && Boolean(data.series?.length) && <> · {data.series.length} {data.series.length > 1 ? 'comptages' : 'comptage'}</>}{dates.tag && <span className='fr-badge fr-badge--sm fr-ml-1w'>{dates.tag}</span>}
           {dates.previous && <p className='fr-hint-text fr-mb-0'>{dates.previous}</p>}
         </>}>
-        {checkStatus}
+        {checkError}
         {data && (data.series
           ? <DeclarationReviewSeries series={data.series} payload={payload} declarationId={declarationId} originalDates={originalDates} />
           : <ReviewPoints originalDates={originalDates} groups={groups} />)}
