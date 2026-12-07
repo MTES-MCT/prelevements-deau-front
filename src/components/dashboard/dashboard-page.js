@@ -983,8 +983,8 @@ const DashboardPage = ({
     await reloadDashboard({period: nextPeriod, sections: ['registeredPrelevements']})
   }, [reloadDashboard])
 
-  const handleVolumeYearChange = useCallback(async nextYear => {
-    await reloadDashboard({origin: 'auto', year: nextYear, sections: ['volumesByUsage']})
+  const handleVolumeYearChange = useCallback(async (nextYear, flowType) => {
+    await reloadDashboard({flowType, origin: 'auto', year: nextYear, sections: ['volumesByUsage']})
   }, [reloadDashboard])
 
   const handleWaterBodyTypesChange = useCallback(async nextWaterBodyTypes => {
@@ -1032,7 +1032,8 @@ const DashboardPage = ({
           zones={zones}
           pageZoneId={selectedZoneId ?? (selectedZoneCodes.length === 1 ? zones.find(zone => zone.code === selectedZoneCodes[0])?.id : null)}
           isLoading={isTerritoryLoading}
-          onFlowChange={flowType => reloadDashboard({flowType, origin: 'auto', sections: ['volumesByUsage']})}
+          scope={dashboard.scope}
+          {...selectionFilters(dashboard, multiZone)}
           onOriginChange={origin => reloadDashboard({origin, sections: ['volumesByUsage']})}
           onYearChange={handleVolumeYearChange}
         />
