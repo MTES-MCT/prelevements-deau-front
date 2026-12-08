@@ -218,6 +218,7 @@ const WaterBodyTypesMultiselect = ({
 
 const DashboardVolumesChart = ({
   chart,
+  emptyState,
   filterControls,
   isLoading,
   onWaterBodyTypesChange,
@@ -470,7 +471,7 @@ const DashboardVolumesChart = ({
               )
             })}
           </svg>
-        ) : (
+        ) : emptyState ?? (
           <div className='flex min-h-[300px] items-center justify-center bg-gray-100 text-sm text-gray-600'>
             Aucun volume disponible pour les filtres sélectionnés.
           </div>

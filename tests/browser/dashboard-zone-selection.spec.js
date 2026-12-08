@@ -631,7 +631,9 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     const origin = page.getByRole('combobox', {name: 'Origine du prélèvement', exact: true})
     const withdrawalCard = page.locator('section').filter({has: page.getByRole('heading', {name: 'Volumes prélevés par usage', exact: true})}).last()
     const year = withdrawalCard.getByRole('combobox', {name: 'Année', exact: true})
-    await expect(page.getByRole('combobox', {name: 'Année', exact: true})).toHaveCount(1)
+    const returnCard = page.locator('section').filter({has: page.getByRole('heading', {name: 'Volumes rejetés par usage', exact: true})}).last()
+    const returnYear = returnCard.getByRole('combobox', {name: 'Année', exact: true})
+    await expect(returnYear).toHaveValue('2025')
     await expect(year).toHaveValue('2025')
     await expect(origin).toHaveValue('COURS_EAU')
     await expect(origin.getByRole('option', {name: 'Nappe', exact: true})).toHaveCount(1)
@@ -673,8 +675,9 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     await expect(page.getByText('Volumes journaliers.', {exact: true})).toBeVisible()
     await expect(figure.locator('.MuiLineChart-mark[data-series="COURS_EAU__plain"][data-index="0"]')).toBeVisible()
     await expect(table.getByRole('cell', {name: /^0(?:\s*m³)?$/})).toHaveCount(1)
-    await year.selectOption('2024')
+    await returnYear.selectOption('2024')
     await expect(year).toHaveValue('2024')
+    await expect(returnYear).toHaveValue('2024')
     await expect(withdrawals).toContainText('50')
     await expect(returns).toContainText('12,5')
     if (role === 'INSTRUCTOR') {
@@ -687,6 +690,7 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
       await expect(returns).toContainText('25')
       await expect(withdrawals).toHaveCount(0)
       await expect(year).toHaveValue('2023')
+      await expect(returnYear).toHaveValue('2023')
     }
   })
 }

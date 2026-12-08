@@ -175,24 +175,39 @@ const histogramTitles = {
   REJET: 'Volumes rejetés par usage'
 }
 
-function OriginHistogram({data, flow, year, yearControl, isLoading, onOriginChange}) {
+function OriginHistogram({data, flow, year, yearOptions, isLoading, isOriginLoading, onOriginChange, onYearChange, error, onRetry}) {
   const withdrawn = flow === 'PRELEVEMENT'
   const chartKey = withdrawn ? 'withdrawn' : 'discharged'
   const id = `dashboard-${chartKey}-origin`
-  const {originOptions, selectedOrigin} = data
+  const yearId = withdrawn ? 'dashboard-volume-year' : 'dashboard-discharged-year'
+  const {originOptions = [], selectedOrigin} = data ?? {}
   return (
     <DashboardVolumesChart
-      chart={data.selectedYear === year ? data.charts?.[chartKey] : null}
+      chart={data && data.selectedYear === year ? data.charts?.[chartKey] : null}
+      emptyState={data ? null : error ? (
+        <div role='alert'>
+          <p>{error}</p>
+          <button type='button' className='fr-btn fr-btn--secondary fr-btn--sm' onClick={onRetry}>Réessayer</button>
+        </div>
+      ) : <ChartLoading />}
       filterControls={(
         <div className='flex max-w-full flex-wrap items-end gap-x-4 gap-y-3'>
-          {yearControl}
-          <div className='fr-select-group fr-mb-0 min-w-0 max-w-full'>
-            <label className='fr-label' htmlFor={id}>{withdrawn ? 'Origine du prélèvement' : 'Origine du rejet'}</label>
-            <select className='fr-select' disabled={isLoading || !originOptions.length} id={id} value={selectedOrigin ?? ''} onChange={event => onOriginChange(event.target.value)}>
-              {!selectedOrigin && <option value=''>Aucune origine disponible</option>}
-              {originOptions.map(({code, label}) => <option key={code} value={code}>{label}</option>)}
+          <div className='fr-select-group fr-mb-0'>
+            <label className='fr-label' htmlFor={yearId}>Année</label>
+            <select className='fr-select' disabled={isLoading || !yearOptions.length} id={yearId} value={year ?? ''} onChange={onYearChange}>
+              {!yearOptions.length && <option value=''>Aucune année disponible</option>}
+              {yearOptions.map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </div>
+          {data && (
+            <div className='fr-select-group fr-mb-0 min-w-0 max-w-full'>
+              <label className='fr-label' htmlFor={id}>{withdrawn ? 'Origine du prélèvement' : 'Origine du rejet'}</label>
+              <select className='fr-select' disabled={isLoading || isOriginLoading || !originOptions.length} id={id} value={selectedOrigin ?? ''} onChange={event => onOriginChange(event.target.value)}>
+                {!selectedOrigin && <option value=''>Aucune origine disponible</option>}
+                {originOptions.map(({code, label}) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </div>
+          )}
         </div>
       )}
       selectedYear={year}
@@ -239,44 +254,24 @@ export default function DashboardOriginVolumes({data, zones, pageZoneId, scope, 
     // Keep an available flow as the primary read: the API falls back to its latest year otherwise.
     onYearChange(value, data.yearOptions.includes(value) ? data.flowType : otherFlow)
   }
-  const yearControl = (
-    <div className='fr-select-group fr-mb-0'>
-      <label className='fr-label' htmlFor='dashboard-volume-year'>Année</label>
-      <select className='fr-select' disabled={isLoading || !yearOptions.length} id='dashboard-volume-year' value={year ?? ''} onChange={changeYear}>
-        {!yearOptions.length && <option value=''>Aucune année disponible</option>}
-        {yearOptions.map(value => <option key={value} value={value}>{value}</option>)}
-      </select>
-    </div>
-  )
   return (
     <div aria-busy={isLoading}>
       {['PRELEVEMENT', 'REJET'].map(flow => {
         const primary = flow === data.flowType
-        const report = primary ? data : other
-        if (report) return (
+        return (
           <OriginHistogram
             key={flow}
-            data={report}
+            data={primary ? data : other}
             flow={flow}
-            yearControl={flow === 'PRELEVEMENT' ? yearControl : null}
             year={year}
-            isLoading={isLoading || (!primary && !current)}
+            yearOptions={yearOptions}
+            isLoading={isLoading}
+            isOriginLoading={!primary && !current}
+            error={primary ? null : current?.error}
+            onRetry={() => setAttempt(n => n + 1)}
             onOriginChange={primary ? onOriginChange : origin => setChoice({chartKey, origin})}
+            onYearChange={changeYear}
           />
-        )
-        return (
-          <section key={flow} className='mt-6 border border-gray-200 bg-white p-5 md:p-6'>
-            <div className='mb-3 flex flex-wrap items-start justify-between gap-4'>
-              <h3 className='fr-h3'>{histogramTitles[flow]}</h3>
-              {flow === 'PRELEVEMENT' && yearControl}
-            </div>
-            {current?.error ? (
-              <div role='alert'>
-                <p>{current.error}</p>
-                <button type='button' className='fr-btn fr-btn--secondary fr-btn--sm' onClick={() => setAttempt(n => n + 1)}>Réessayer</button>
-              </div>
-            ) : <ChartLoading />}
-          </section>
         )
       })}
       <div ref={containerRef}>
