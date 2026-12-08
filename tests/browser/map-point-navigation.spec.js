@@ -26,8 +26,8 @@ async function authenticate(context, scenario = 'map') {
   })))
 }
 
-test.beforeEach(async ({page}) => {
-  await page.route(url => ['data.geopf.fr', 'openmaptiles.github.io'].includes(url.hostname), route => {
+test.beforeEach(async ({context}) => {
+  await context.route(url => ['data.geopf.fr', 'openmaptiles.github.io'].includes(url.hostname), route => {
     const url = new URL(route.request().url())
     if (url.hostname === 'data.geopf.fr' || (url.hostname === 'openmaptiles.github.io' && url.pathname.endsWith('.png'))) {
       return route.fulfill({contentType: 'image/png', body: mapTile})
@@ -61,8 +61,9 @@ for (const [name, options] of [['Ctrl/Cmd-clic', {modifiers: ['ControlOrMeta']}]
     await authenticate(context)
     const link = await openPopup(page)
     const [detail] = await Promise.all([context.waitForEvent('page'), link.click(options)])
-    await expect(detail).toHaveURL(frontUrl + pointPath)
+    await detail.waitForURL(frontUrl + pointPath, {waitUntil: 'commit'})
     await expect(detail.getByRole('heading', {name: /PP-SYNTHETIQUE/})).toBeVisible()
+    expect(detail.url()).toBe(frontUrl + pointPath)
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(mapPath)
     await expect(link).toBeVisible()
     await detail.close()
@@ -100,7 +101,9 @@ for (const modifier of ['Control', 'Meta']) {
     const opened = context.waitForEvent('page')
     await canvas.click({position, modifiers: [modifier]})
     const detail = await opened
-    await expect(detail).toHaveURL(frontUrl + pointPath)
+    await detail.waitForURL(frontUrl + pointPath, {waitUntil: 'commit'})
+    await expect(detail.getByRole('heading', {name: /PP-SYNTHETIQUE/})).toBeVisible()
+    expect(detail.url()).toBe(frontUrl + pointPath)
     expect(new URL(page.url()).pathname).toBe('/points-prelevement')
     await detail.close()
   })

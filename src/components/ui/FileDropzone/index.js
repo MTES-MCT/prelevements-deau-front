@@ -4,17 +4,21 @@ import {useCallback, useRef, useState} from 'react'
 
 import {fr} from '@codegouvfr/react-dsfr'
 
+import {useHydrated} from '@/hook/use-hydrated.js'
+
 import './index.css'
 
 const FileDropzone = ({
   accept = '.pdf,.doc,.docx,.xls,.xlsx,.odt,.ods',
-  disabled = false,
+  disabled: disabledByParent = false,
   hint = 'Format PDF, Word, Excel - Max 50MB',
   label = 'Glissez-déposez votre fichier ici',
   multiple = false,
   onChange,
   value
 }) => {
+  const hydrated = useHydrated()
+  const disabled = disabledByParent || !hydrated
   const [isDragOver, setIsDragOver] = useState(false)
   const [isButtonHover, setIsButtonHover] = useState(false)
   const inputRef = useRef(null)
