@@ -170,8 +170,13 @@ function TerritoryComparison({data, selectedYear, zones, pageZoneId, showChart})
   )
 }
 
-function OriginHistogram({data, withdrawn, year, isLoading, onOriginChange}) {
-  const title = withdrawn ? 'Volumes prélevés par sous-usage' : 'Volumes rejetés par sous-usage'
+const histogramTitles = {
+  PRELEVEMENT: 'Volumes prélevés par usage',
+  REJET: 'Volumes rejetés par usage'
+}
+
+function OriginHistogram({data, flow, year, yearControl, isLoading, onOriginChange}) {
+  const withdrawn = flow === 'PRELEVEMENT'
   const chartKey = withdrawn ? 'withdrawn' : 'discharged'
   const id = `dashboard-${chartKey}-origin`
   const {originOptions, selectedOrigin} = data
@@ -179,17 +184,20 @@ function OriginHistogram({data, withdrawn, year, isLoading, onOriginChange}) {
     <DashboardVolumesChart
       chart={data.selectedYear === year ? data.charts?.[chartKey] : null}
       filterControls={(
-        <div className='fr-select-group mb-0 md:max-w-sm'>
-          <label className='fr-label' htmlFor={id}>{withdrawn ? 'Origine du prélèvement' : 'Origine du rejet'}</label>
-          <select className='fr-select' disabled={isLoading || !originOptions.length} id={id} value={selectedOrigin ?? ''} onChange={event => onOriginChange(event.target.value)}>
-            {!selectedOrigin && <option value=''>Aucune origine disponible</option>}
-            {originOptions.map(({code, label}) => <option key={code} value={code}>{label}</option>)}
-          </select>
+        <div className='flex max-w-full flex-wrap items-end gap-x-4 gap-y-3'>
+          {yearControl}
+          <div className='fr-select-group fr-mb-0 min-w-0 max-w-full'>
+            <label className='fr-label' htmlFor={id}>{withdrawn ? 'Origine du prélèvement' : 'Origine du rejet'}</label>
+            <select className='fr-select' disabled={isLoading || !originOptions.length} id={id} value={selectedOrigin ?? ''} onChange={event => onOriginChange(event.target.value)}>
+              {!selectedOrigin && <option value=''>Aucune origine disponible</option>}
+              {originOptions.map(({code, label}) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </div>
         </div>
       )}
       selectedYear={year}
       subtitle='Volumes mensuels déclarés sur Partageons l’Eau pour l’origine sélectionnée, en m³.'
-      title={title}
+      title={histogramTitles[flow]}
     />
   )
 }
@@ -231,17 +239,17 @@ export default function DashboardOriginVolumes({data, zones, pageZoneId, scope, 
     // Keep an available flow as the primary read: the API falls back to its latest year otherwise.
     onYearChange(value, data.yearOptions.includes(value) ? data.flowType : otherFlow)
   }
+  const yearControl = (
+    <div className='fr-select-group fr-mb-0'>
+      <label className='fr-label' htmlFor='dashboard-volume-year'>Année</label>
+      <select className='fr-select' disabled={isLoading || !yearOptions.length} id='dashboard-volume-year' value={year ?? ''} onChange={changeYear}>
+        {!yearOptions.length && <option value=''>Aucune année disponible</option>}
+        {yearOptions.map(value => <option key={value} value={value}>{value}</option>)}
+      </select>
+    </div>
+  )
   return (
     <div aria-busy={isLoading}>
-      <div className='mt-6 flex'>
-        <div className='fr-select-group mb-0'>
-          <label className='fr-label' htmlFor='dashboard-volume-year'>Année</label>
-          <select className='fr-select' disabled={isLoading || !yearOptions.length} id='dashboard-volume-year' value={year ?? ''} onChange={changeYear}>
-            {!yearOptions.length && <option value=''>Aucune année disponible</option>}
-            {yearOptions.map(value => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </div>
-      </div>
       {['PRELEVEMENT', 'REJET'].map(flow => {
         const primary = flow === data.flowType
         const report = primary ? data : other
@@ -249,7 +257,8 @@ export default function DashboardOriginVolumes({data, zones, pageZoneId, scope, 
           <OriginHistogram
             key={flow}
             data={report}
-            withdrawn={flow === 'PRELEVEMENT'}
+            flow={flow}
+            yearControl={flow === 'PRELEVEMENT' ? yearControl : null}
             year={year}
             isLoading={isLoading || (!primary && !current)}
             onOriginChange={primary ? onOriginChange : origin => setChoice({chartKey, origin})}
@@ -257,7 +266,10 @@ export default function DashboardOriginVolumes({data, zones, pageZoneId, scope, 
         )
         return (
           <section key={flow} className='mt-6 border border-gray-200 bg-white p-5 md:p-6'>
-            <h3 className='fr-h3'>{flow === 'PRELEVEMENT' ? 'Volumes prélevés par sous-usage' : 'Volumes rejetés par sous-usage'}</h3>
+            <div className='mb-3 flex flex-wrap items-start justify-between gap-4'>
+              <h3 className='fr-h3'>{histogramTitles[flow]}</h3>
+              {flow === 'PRELEVEMENT' && yearControl}
+            </div>
             {current?.error ? (
               <div role='alert'>
                 <p>{current.error}</p>
