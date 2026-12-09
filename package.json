@@ -179,7 +179,7 @@
     }
   },
   "engines": {
-    "node": "22.23.5"
+    "node": "22.24.0"
   },
   "packageManager": "yarn@4.6.0",
   "author": "Théophile Merlière <theophile.merliere@gmail.com>",
