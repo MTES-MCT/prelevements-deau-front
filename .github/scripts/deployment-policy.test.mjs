@@ -23,8 +23,13 @@ test('Node est verrouillé de façon cohérente pour les installations et l’im
   const packageJson = JSON.parse(read('package.json'))
   const lockfile = JSON.parse(read('package-lock.json'))
   assert.match(nodeVersion, /^\d+\.\d+\.\d+$/)
-  assert.ok(read('deploy/Dockerfile').startsWith(`FROM node:${nodeVersion}-alpine`))
-  assert.match(read('deploy/Dockerfile').split('\n')[0], /@sha256:[a-f0-9]{64} AS base$/)
+  const dockerfile = read('deploy/Dockerfile')
+  assert.match(dockerfile, /^FROM alpine:[\d.]+@sha256:[a-f0-9]{64} AS base$/m)
+  const archives = [...dockerfile.matchAll(/^ADD --checksum=sha256:[a-f0-9]{64} (\S+) \/node\.tar\.gz$/gm)].map(match => match[1])
+  assert.deepEqual(archives, [
+    `https://nodejs.org/dist/v${nodeVersion}/node-v${nodeVersion}-linux-x64-musl.tar.gz`,
+    `https://unofficial-builds.nodejs.org/download/release/v${nodeVersion}/node-v${nodeVersion}-linux-arm64-musl.tar.gz`
+  ])
   assert.equal(packageJson.engines.node, `>= ${nodeVersion} < ${Number(nodeVersion.split('.')[0]) + 1}`)
   assert.deepEqual(lockfile.packages[''].engines, packageJson.engines)
 })
