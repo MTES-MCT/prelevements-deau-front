@@ -5,6 +5,7 @@ export const zones = [
 ]
 export const managerPermissions = ['zone.detail.read', 'zone.agent.list', 'zone.agent.create', 'zone.agent.update', 'zone.agent.remove']
 const sessions = new Map()
+const zonePermissions = new Map()
 
 export async function handleAgentDashboardDefaultFixture(request, send) {
   const authorization = request.headers.authorization ?? ''
@@ -16,7 +17,7 @@ export async function handleAgentDashboardDefaultFixture(request, send) {
   const canManage = zone => role === 'ADMIN' || zone === zones[0]
   const habilitations = zones.map(zone => ({
     id: 'mandat-' + zone.code, zoneId: zone.id, zone, status: 'ACTIVE', startDate: '2020-01-01',
-    endDate: null, permissions: ['zone.dashboard.read'],
+    endDate: null, permissions: zonePermissions.get(authorization + zone.id) ?? ['zone.dashboard.read'],
     isDashboardDefault: (impersonating ? zones[0].id : sessions.get(authorization)) === zone.id
   }))
   const zone = zones.find(item => pathname.startsWith('/api/zones/' + item.id))
@@ -29,9 +30,18 @@ export async function handleAgentDashboardDefaultFixture(request, send) {
     if (role === 'ADMIN') send(200, {...agent, habilitations})
     else send(403, {message: 'Accès réservé à l’équipe PE.'})
   } else if (pathname === '/api/zone-agent-permissions') {
-    send(200, {groups: [{code: 'dashboard', label: 'Tableau de bord', permissions: [{code: 'zone.dashboard.read', label: 'Consulter le tableau de bord'}]}]})
+    send(200, {groups: [
+      {code: 'dashboard', label: 'Tableau de bord', permissions: [{code: 'zone.dashboard.read', label: 'Consulter le tableau de bord'}]},
+      {code: 'export', label: 'Exports de données', permissions: [{code: 'export.agence-eau', label: 'Export annuel Agence de l’eau'}]}
+    ]})
   } else if (zone && pathname === zonePath && canManage(zone)) {
     send(200, {...zone, permissions: managerPermissions})
+  } else if (zone && pathname === instructorPath && request.method === 'PATCH' && canManage(zone)) {
+    const parts = []
+    for await (const part of request) parts.push(part)
+    const {permissions} = JSON.parse(Buffer.concat(parts).toString())
+    zonePermissions.set(authorization + zone.id, permissions)
+    send(200, {permissions})
   } else if (zone && pathname === instructorPath && canManage(zone)) {
     send(200, {...agent, habilitations: habilitations.map(item => ({...item, isCurrentZone: item.zoneId === zone.id})),
       otherHabilitations: habilitations.filter(item => item.zoneId !== zone.id)})

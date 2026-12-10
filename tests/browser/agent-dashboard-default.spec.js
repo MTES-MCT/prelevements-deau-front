@@ -91,3 +91,18 @@ test('prise de rôle : le badge de la fiche locale reste visible sans commande d
   await expect(page.getByRole('button', {name: setDefault})).toHaveCount(0)
   await expect(page.getByRole('button', {name: removeDefault})).toHaveCount(0)
 })
+
+test('équipe PE : activer l’export annuel Agence sur une seule zone', async ({page, context}) => {
+  const agentPath = '/agents/' + agentId
+  const editPath = zone => agentPath + '/zones/' + zone.id + '/modifier'
+  await openAgent(page, context, 'ADMIN', editPath(zones[0]))
+  const permission = page.getByRole('checkbox', {name: 'Export annuel Agence de l’eau', exact: true})
+  await expect(permission).not.toBeChecked()
+  await permission.check()
+  await page.getByRole('button', {name: 'Enregistrer', exact: true}).click()
+  await expect(page).toHaveURL(/updated=access-updated/)
+  await page.goto(frontUrl + editPath(zones[0]))
+  await expect(permission).toBeChecked()
+  await page.goto(frontUrl + editPath(zones[1]))
+  await expect(permission).not.toBeChecked()
+})

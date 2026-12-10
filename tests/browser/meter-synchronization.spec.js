@@ -13,12 +13,12 @@ test.beforeEach(async ({page}) => {
     ? route.continue() : route.abort())
 })
 
-async function authenticate(context, role, {refresh = false, excluded = false, metersOnly = false, allocation = false, conflict = false, unresolved = false, exactPeriod = false, retryFirst = false, retryPage = false, overLimit = false} = {}) {
-  const apiToken = `browser-test-meter-${role.toLowerCase()}-${refresh ? 'refresh-' : ''}${excluded ? 'excluded-' : ''}${metersOnly ? 'meters-only-' : ''}${allocation ? 'allocation-' : ''}${conflict ? 'conflict-' : ''}${unresolved ? 'unresolved-' : ''}${exactPeriod ? 'exact-period-' : ''}${retryFirst ? 'retry-first-' : ''}${retryPage ? 'retry-page-' : ''}${overLimit ? 'over-limit-' : ''}${randomUUID()}`
+async function authenticate(context, role, {refresh = false, excluded = false, metersOnly = false, allocation = false, conflict = false, unresolved = false, exactPeriod = false, retryFirst = false, retryPage = false, overLimit = false, annualAccess = ''} = {}) {
+  const apiToken = `browser-test-meter-${role.toLowerCase()}-${refresh ? 'refresh-' : ''}${excluded ? 'excluded-' : ''}${metersOnly ? 'meters-only-' : ''}${allocation ? 'allocation-' : ''}${conflict ? 'conflict-' : ''}${unresolved ? 'unresolved-' : ''}${exactPeriod ? 'exact-period-' : ''}${retryFirst ? 'retry-first-' : ''}${retryPage ? 'retry-page-' : ''}${overLimit ? 'over-limit-' : ''}${annualAccess ? `annual-${annualAccess}-` : ''}${randomUUID()}`
   const token = await encode({
     secret: 'browser-tests-only-never-a-real-secret',
     token: {
-      sub: exploitationId, token: apiToken, role, permissions: [],
+      sub: exploitationId, token: apiToken, role, permissions: annualAccess ? ['export.agence-eau', ...(annualAccess === 'both' ? ['export.volumes'] : [])] : [],
       apiExpiresAt: new Date(Date.now() + 3_600_000).toISOString(), infoRefreshedAt: Date.now(),
       userInfo: {id: exploitationId, email: 'synthetic@example.test'}
     },
@@ -249,6 +249,8 @@ for (const role of ['ADMIN', 'INSTRUCTOR']) {
       await expect(waterBodyType).toBeVisible()
       expect(await waterBodyType.evaluate((filter, input) => Boolean(filter.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING), await checkbox.elementHandle())).toBe(true)
     } else {
+      await expect(page.getByRole('heading', {name: 'Export annuel Agence de l’eau'})).toHaveCount(0)
+      await expect(page.getByLabel('Type d’export')).toHaveCount(0)
       await expect(checkbox).toHaveCount(0)
     }
 
@@ -270,6 +272,39 @@ for (const role of ['ADMIN', 'INSTRUCTOR']) {
       const latest = await context.request.get('http://127.0.0.1:3431/api/exports', {headers: {authorization: `Bearer ${apiToken}`}})
       expect((await latest.json()).items[0].filters.includeMeterReadings).toBe(false)
     }
+  })
+}
+
+for (const annualAccess of ['only', 'both']) {
+  test(`export annuel Agence, habilitation ${annualAccess}`, async ({page, context}) => {
+    const apiToken = await authenticate(context, 'INSTRUCTOR', {annualAccess})
+    await page.goto(`${frontUrl}/`)
+    await expect(page).toHaveURL(/\/exports$/)
+    const type = page.getByLabel('Type d’export')
+    if (annualAccess === 'both') {
+      await expect(page.getByLabel('Date de début *')).toBeVisible()
+      await type.selectOption('agence-eau')
+    } else {
+      await expect(type).toHaveCount(0)
+    }
+
+    const year = page.getByLabel('Année de campagne')
+    await expect(year).toHaveValue('2026')
+    await expect(page.getByText('Période du 1er novembre 2025 au 31 octobre 2026.')).toBeVisible()
+    await year.selectOption('2027')
+    await expect(page.getByText(/Cette campagne est en cours/)).toBeVisible()
+    await year.selectOption('2025')
+    await expect(page.getByLabel('Date de début *')).toHaveCount(0)
+    const zones = page.getByRole('button', {name: 'Zones', exact: true})
+    await zones.click()
+    await expect(page.getByText('Zone de l’export classique', {exact: true})).toHaveCount(0)
+    await page.getByRole('option', {name: /Zone Agence de test/}).click()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', {name: 'Créer l’export', exact: true}).click()
+    await expect(page.getByRole('heading', {name: 'export-synthetique.xlsx'})).toBeVisible()
+    await expect(page.getByText(/Campagne 2025 · du 1er novembre 2024 au 31 octobre 2025 · 2 compteurs/)).toBeVisible()
+    const history = await context.request.get('http://127.0.0.1:3431/api/exports', {headers: {authorization: `Bearer ${apiToken}`}})
+    expect((await history.json()).items[0].filters).toEqual({kind: 'agence-eau', year: 2025, zoneIds: [exploitationId]})
   })
 }
 

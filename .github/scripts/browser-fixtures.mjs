@@ -124,9 +124,11 @@ const api = createServer(async (request, response) => {
 
   if (pathname === '/api/campaigns/summary') return send(200, {success: true, data: {hasCampaigns: false, items: []}})
 
+  const annualExport = meterRole && (meterRole === 'ADMIN' || request.headers.authorization.includes('-annual-'))
+  const standardExport = ['ADMIN', 'INSTRUCTOR'].includes(meterRole) && !request.headers.authorization.includes('-annual-only-')
   if (pathname === '/info' || pathname === '/api/info') {
     return send(200, {
-      role: meterRole || 'INSTRUCTOR', permissions: ['zone.export', ...(['ADMIN', 'INSTRUCTOR'].includes(meterRole) ? ['export.volumes'] : [])], user: {id: zoneId, email: 'test@example.test'},
+      role: meterRole || 'INSTRUCTOR', permissions: ['zone.export', ...(standardExport ? ['export.volumes'] : []), ...(annualExport ? ['export.agence-eau'] : [])], user: {id: zoneId, email: 'test@example.test'},
       expiresAt: new Date(Date.now() + 3_600_000).toISOString()
     })
   }
@@ -154,7 +156,14 @@ const api = createServer(async (request, response) => {
   }
 
   if (meterRole && pathname === '/api/exports/options') {
-    return send(200, {canExportMeterReadings: meterRole === 'ADMIN', usages: [], zones: [], sandreZones: [], waterBodyTypes: []})
+    return send(200, {
+      canExportMeterReadings: meterRole === 'ADMIN', usages: [], sandreZones: [], waterBodyTypes: [],
+      zones: standardExport ? [{id: targetId, type: 'SAGE', name: 'Zone de l’export classique'}] : [],
+      ...(annualExport && {agency: {
+        years: [2027, 2026, 2025], currentYear: 2027, defaultYear: 2026,
+        zones: [{id: zoneId, type: 'SAGE', name: 'Zone Agence de test'}]
+      }})
+    })
   }
 
   if (meterRole && pathname === '/api/exports') {
@@ -163,6 +172,7 @@ const api = createServer(async (request, response) => {
       const parts = []
       for await (const part of request) parts.push(part)
       const filters = JSON.parse(Buffer.concat(parts).toString())
+      if (filters.kind === 'agence-eau' ? !annualExport : !standardExport) return send(403, {message: 'Droits insuffisants'})
       if (filters.includeMeterReadings && meterRole !== 'ADMIN') return send(403, {message: 'Droits insuffisants'})
       const item = {id: `synthetic-export-${items.length}`, status: 'COMPLETED', rowCount: 2, fileName: 'export-synthetique.xlsx', createdAt: new Date().toISOString(), filters}
       syntheticExports.set(request.headers.authorization, [item, ...items])

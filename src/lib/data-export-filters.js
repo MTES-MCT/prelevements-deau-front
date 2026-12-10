@@ -69,3 +69,7 @@ export function getSandreZoneFilterLabels(filters = {}, optionLabels = new Map()
     .map(zone => formatSandreZoneLabel(zone))
     .filter(Boolean)
 }
+
+export function agencyCampaignPeriod(year) {
+  return `du 1er novembre ${year - 1} au 31 octobre ${year}`
+}

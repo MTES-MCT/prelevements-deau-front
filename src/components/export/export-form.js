@@ -9,11 +9,14 @@ import {Badge} from '@codegouvfr/react-dsfr/Badge'
 import Button from '@codegouvfr/react-dsfr/Button'
 import Checkbox from '@codegouvfr/react-dsfr/Checkbox'
 import Input from '@codegouvfr/react-dsfr/Input'
+import Select from '@codegouvfr/react-dsfr/Select'
 
+import AgencyExportForm from '@/components/export/agency-export-form.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
 import {ZONE_ICONS} from '@/components/zones/zone-icons.js'
 import {zoneTypePresentations} from '@/components/zones/zone-types.js'
 import {
+  agencyCampaignPeriod,
   buildSandreZoneOptions,
   getSandreZoneFilterLabels
 } from '@/lib/data-export-filters.js'
@@ -206,6 +209,10 @@ function formatDateTime(value) {
 }
 
 function formatDateRange(filters = {}) {
+  if (filters.kind === 'agence-eau') {
+    return `Campagne ${filters.year} · ${agencyCampaignPeriod(filters.year)}`
+  }
+
   if (!filters.startDate && !filters.endDate) {
     return 'Période non renseignée'
   }
@@ -220,7 +227,8 @@ function formatDateRange(filters = {}) {
 function formatExportCount(exportItem) {
   if (exportItem.status === 'COMPLETED') {
     const rowCount = exportItem.rowCount ?? 0
-    return `${rowCount} ligne${rowCount === 1 ? '' : 's'}`
+    const unit = exportItem.filters?.kind === 'agence-eau' ? 'compteur' : 'ligne'
+    return `${rowCount} ${unit}${rowCount === 1 ? '' : 's'}`
   }
 
   return 'Nombre de lignes à venir'
@@ -256,6 +264,13 @@ function formatSelectedFilterLabels(labels) {
 function buildExportFilterSummary(item, optionLabelMaps) {
   const usageIds = getArrayFilter(item.filters, 'usageIds')
   const zoneIds = getArrayFilter(item.filters, 'zoneIds')
+  if (item.filters?.kind === 'agence-eau') {
+    return [{
+      label: 'Zones',
+      value: zoneIds.length > 0 ? formatSelectedFilterValues(zoneIds, optionLabelMaps.agencyZone) : 'Toutes les zones habilitées'
+    }]
+  }
+
   const waterBodyTypes = getArrayFilter(item.filters, 'waterBodyTypes')
   const sandreZoneLabels = getSandreZoneFilterLabels(item.filters, optionLabelMaps.sandreZone)
 
@@ -418,7 +433,7 @@ const ExportHistoryItem = ({
         <div className='flex flex-col gap-2'>
           <div className='flex flex-wrap items-center gap-2'>
             <h3 className='fr-mb-0 text-base font-bold text-gray-900'>
-              {item.fileName || 'Export de données'}
+              {item.fileName || (item.filters?.kind === 'agence-eau' ? 'Export annuel Agence de l’eau' : 'Export de données')}
             </h3>
             <ExportStatusBadge status={item.status} />
           </div>
@@ -481,9 +496,16 @@ const ExportHistoryItem = ({
 }
 
 const ExportForm = ({
-  options = {},
+  options: availableOptions,
+  optionsError,
+  canExportAgency,
+  canExportVolumes,
+  initialHistoryError,
   initialExports = []
 }) => {
+  const options = availableOptions ?? {}
+  const agency = canExportAgency ? options.agency : null
+  const [kind, setKind] = useState(canExportVolumes ? 'volumes' : 'agence-eau')
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [exports, setExports] = useState(initialExports)
   const [selectedUsageIds, setSelectedUsageIds] = useState([])
@@ -494,7 +516,7 @@ const ExportForm = ({
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [error, setError] = useState(null)
-  const [historyError, setHistoryError] = useState(null)
+  const [historyError, setHistoryError] = useState(initialHistoryError ?? null)
   const [submitting, setSubmitting] = useState(false)
   const [downloadingId, setDownloadingId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
@@ -507,6 +529,7 @@ const ExportForm = ({
   const periodPresets = useMemo(() => buildPeriodPresets(new Date()), [])
   const usageOptions = useMemo(() => buildUsageOptions(options.usages), [options.usages])
   const zoneOptions = useMemo(() => buildZoneOptions(options.zones), [options.zones])
+  const agencyZoneOptions = useMemo(() => buildZoneOptions(agency?.zones), [agency?.zones])
   const sandreZoneOptions = useMemo(
     () => buildSandreZoneOptions(options.sandreZones),
     [options.sandreZones]
@@ -518,9 +541,10 @@ const ExportForm = ({
   const optionLabelMaps = useMemo(() => ({
     usage: buildUsageLabelMap(options.usages),
     zone: buildOptionLabelMap(zoneOptions),
+    agencyZone: buildOptionLabelMap(agencyZoneOptions),
     sandreZone: buildOptionLabelMap(sandreZoneOptions),
     waterBodyType: buildOptionLabelMap(waterBodyTypeOptions)
-  }), [options.usages, sandreZoneOptions, zoneOptions, waterBodyTypeOptions])
+  }), [options.usages, sandreZoneOptions, zoneOptions, agencyZoneOptions, waterBodyTypeOptions])
   const hasRunningExport = exports.some(item => ['PENDING', 'PROCESSING'].includes(item.status))
   const feedbackExports = feedbackExportIds
     .map(exportId => exports.find(item => item.id === exportId))
@@ -554,7 +578,7 @@ const ExportForm = ({
     setError(null)
   }
 
-  const handleSubmit = async event => {
+  const handleVolumeSubmit = async event => {
     event.preventDefault()
     setError(null)
 
@@ -573,18 +597,22 @@ const ExportForm = ({
       return
     }
 
+    await submitExport({
+      startDate,
+      endDate,
+      usageIds: selectedUsageIds,
+      zoneIds: selectedZoneIds,
+      sandreZoneIds: selectedSandreZoneIds,
+      waterBodyTypes: selectedWaterBodyTypes,
+      ...(options.canExportMeterReadings === true ? {includeMeterReadings} : {})
+    })
+  }
+
+  const submitExport = async filters => {
+    setError(null)
     setSubmitting(true)
     try {
-      const result = await createDataExportAction({
-        startDate,
-        endDate,
-        usageIds: selectedUsageIds,
-        zoneIds: selectedZoneIds,
-        sandreZoneIds: selectedSandreZoneIds,
-        waterBodyTypes: selectedWaterBodyTypes,
-        ...(options.canExportMeterReadings === true ? {includeMeterReadings} : {})
-      })
-
+      const result = await createDataExportAction(filters)
       if (result.success) {
         setFeedbackExportIds(currentIds => [
           result.data.id,
@@ -629,7 +657,7 @@ const ExportForm = ({
   const handleDelete = async item => {
 
     const confirmed = window.confirm(
-      `Supprimer l’export « ${item.fileName || 'Export de données'} » ?\n\nLe fichier ne sera plus disponible au téléchargement.`
+      `Supprimer l’export « ${item.fileName || (item.filters?.kind === 'agence-eau' ? 'Export annuel Agence de l’eau' : 'Export de données')} » ?\n\nLe fichier ne sera plus disponible au téléchargement.`
     )
 
     if (!confirmed) {
@@ -658,132 +686,147 @@ const ExportForm = ({
   return (
     <div className='flex flex-col gap-8'>
       <section className='border border-gray-200 bg-white p-4 md:p-5'>
-        <form className='flex flex-col gap-4' onSubmit={handleSubmit}>
-          <fieldset disabled={!hydrated} className='m-0 flex min-w-0 flex-col gap-4 border-0 p-0'>
-            {error && (
-              <Alert
-                small
-                severity='error'
-                description={error}
-              />
-            )}
-
-            <div>
-              <h2 className='fr-h5 fr-mb-1w'>
-                Paramètres de l’export
-              </h2>
-              <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                L’onglet Données contient les volumes et les index déclarés lorsqu’ils sont disponibles. La génération du fichier peut prendre quelques minutes selon la période et le nombre de points concernés. Une fois prêt, il est disponible dans l’historique en bas de cette page.
-              </p>
-            </div>
-
-            <div className='flex flex-col gap-2'>
-              <p className='fr-text--sm fr-mb-0 font-medium text-gray-700'>
-                Périodes prédéfinies
-              </p>
-
-              <div className='flex flex-wrap gap-2'>
-                {periodPresets.map(preset => (
-                  <button
-                    key={preset.label}
-                    type='button'
-                    className='fr-tag'
-                    onClick={() => applyPeriodPreset(preset)}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
-              <Input
-                label='Date de début *'
-                nativeInputProps={{
-                  max: todayDate,
-                  type: 'date',
-                  value: startDate,
-                  required: true,
-                  onChange: event => setStartDate(event.target.value)
-                }}
-              />
-
-              <Input
-                label='Date de fin *'
-                nativeInputProps={{
-                  max: todayDate,
-                  type: 'date',
-                  value: endDate,
-                  required: true,
-                  onChange: event => setEndDate(event.target.value)
-                }}
-              />
-            </div>
-
-            <div className='flex flex-col gap-4 border-t border-gray-200 pt-4'>
+        {error && <Alert className='fr-mb-3w' small severity='error' description={error} />}
+        {canExportVolumes && agency && (
+          <Select
+            className='fr-mb-3w'
+            label='Type d’export'
+            disabled={!hydrated || submitting}
+            nativeSelectProps={{value: kind, onChange: event => {
+              setKind(event.target.value)
+              setError(null)
+            }}}
+          >
+            <option value='volumes'>Volumes et index déclarés</option>
+            <option value='agence-eau'>Export annuel Agence de l’eau</option>
+          </Select>
+        )}
+        {(!availableOptions || (!canExportVolumes && !agency)) && (
+          <Alert small severity='error' description={optionsError || 'Les paramètres de cet export sont indisponibles.'} />
+        )}
+        {kind === 'agence-eau' && agency && (
+          <AgencyExportForm agency={agency} zoneOptions={agencyZoneOptions} hydrated={hydrated} submitting={submitting} onSubmit={submitExport} />
+        )}
+        {kind === 'volumes' && canExportVolumes && availableOptions && (
+          <form className='flex flex-col gap-4' onSubmit={handleVolumeSubmit}>
+            <fieldset disabled={!hydrated} className='m-0 flex min-w-0 flex-col gap-4 border-0 p-0'>
               <div>
                 <h2 className='fr-h5 fr-mb-1w'>
-                  Paramètres optionnels
+                  Paramètres de l’export
                 </h2>
                 <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                  Par défaut, le fichier d’export contiendra toutes les options possibles ci-dessous.
+                  L’onglet Données contient les volumes et les index déclarés lorsqu’ils sont disponibles. La génération du fichier peut prendre quelques minutes selon la période et le nombre de points concernés. Une fois prêt, il est disponible dans l’historique en bas de cette page.
                 </p>
               </div>
 
-              <GroupedMultiselect
-                label='Usages'
-                placeholder='Tous les usages'
-                options={usageOptions}
-                value={selectedUsageIds}
-                onChange={setSelectedUsageIds}
-              />
+              <div className='flex flex-col gap-2'>
+                <p className='fr-text--sm fr-mb-0 font-medium text-gray-700'>
+                  Périodes prédéfinies
+                </p>
 
-              <GroupedMultiselect
-                label='Zones'
-                placeholder='Toutes les zones accessibles'
-                options={zoneOptions}
-                value={selectedZoneIds}
-                onChange={setSelectedZoneIds}
-              />
+                <div className='flex flex-wrap gap-2'>
+                  {periodPresets.map(preset => (
+                    <button
+                      key={preset.label}
+                      type='button'
+                      className='fr-tag'
+                      onClick={() => applyPeriodPreset(preset)}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-              <GroupedMultiselect
-                searchable
-                label='Zones hydrologiques SANDRE'
-                hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
-                placeholder='Toutes les zones hydrologiques SANDRE'
-                options={sandreZoneOptions}
-                value={selectedSandreZoneIds}
-                onChange={setSelectedSandreZoneIds}
-              />
-
-              <GroupedMultiselect
-                label='Type de milieu du point'
-                placeholder='Tous les types de milieu'
-                options={waterBodyTypeOptions}
-                value={selectedWaterBodyTypes}
-                onChange={setSelectedWaterBodyTypes}
-              />
-
-              {options.canExportMeterReadings === true && (
-                <Checkbox
-                  options={[{
-                    label: 'Inclure les index des compteurs (nouvel onglet)',
-                    nativeInputProps: {
-                      checked: includeMeterReadings,
-                      onChange: event => setIncludeMeterReadings(event.target.checked)
-                    }
-                  }]}
+              <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
+                <Input
+                  label='Date de début *'
+                  nativeInputProps={{
+                    max: todayDate,
+                    type: 'date',
+                    value: startDate,
+                    required: true,
+                    onChange: event => setStartDate(event.target.value)
+                  }}
                 />
-              )}
-            </div>
 
-            <div>
-              <Button type='submit' disabled={submitting}>
-                {submitting ? 'Demande en cours...' : 'Créer l’export'}
-              </Button>
-            </div>
-          </fieldset>
-        </form>
+                <Input
+                  label='Date de fin *'
+                  nativeInputProps={{
+                    max: todayDate,
+                    type: 'date',
+                    value: endDate,
+                    required: true,
+                    onChange: event => setEndDate(event.target.value)
+                  }}
+                />
+              </div>
+
+              <div className='flex flex-col gap-4 border-t border-gray-200 pt-4'>
+                <div>
+                  <h2 className='fr-h5 fr-mb-1w'>
+                    Paramètres optionnels
+                  </h2>
+                  <p className='fr-text--sm fr-mb-0 text-gray-700'>
+                    Par défaut, le fichier d’export contiendra toutes les options possibles ci-dessous.
+                  </p>
+                </div>
+
+                <GroupedMultiselect
+                  label='Usages'
+                  placeholder='Tous les usages'
+                  options={usageOptions}
+                  value={selectedUsageIds}
+                  onChange={setSelectedUsageIds}
+                />
+
+                <GroupedMultiselect
+                  label='Zones'
+                  placeholder='Toutes les zones accessibles'
+                  options={zoneOptions}
+                  value={selectedZoneIds}
+                  onChange={setSelectedZoneIds}
+                />
+
+                <GroupedMultiselect
+                  searchable
+                  label='Zones hydrologiques SANDRE'
+                  hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
+                  placeholder='Toutes les zones hydrologiques SANDRE'
+                  options={sandreZoneOptions}
+                  value={selectedSandreZoneIds}
+                  onChange={setSelectedSandreZoneIds}
+                />
+
+                <GroupedMultiselect
+                  label='Type de milieu du point'
+                  placeholder='Tous les types de milieu'
+                  options={waterBodyTypeOptions}
+                  value={selectedWaterBodyTypes}
+                  onChange={setSelectedWaterBodyTypes}
+                />
+
+                {options.canExportMeterReadings === true && (
+                  <Checkbox
+                    options={[{
+                      label: 'Inclure les index des compteurs (nouvel onglet)',
+                      nativeInputProps: {
+                        checked: includeMeterReadings,
+                        onChange: event => setIncludeMeterReadings(event.target.checked)
+                      }
+                    }]}
+                  />
+                )}
+              </div>
+
+              <div>
+                <Button type='submit' disabled={submitting}>
+                  {submitting ? 'Demande en cours...' : 'Créer l’export'}
+                </Button>
+              </div>
+            </fieldset>
+          </form>
+        )}
       </section>
 
       <section className='flex flex-col gap-3'>
