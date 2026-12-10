@@ -9,9 +9,11 @@ import {Badge} from '@codegouvfr/react-dsfr/Badge'
 import Button from '@codegouvfr/react-dsfr/Button'
 import Checkbox from '@codegouvfr/react-dsfr/Checkbox'
 import Input from '@codegouvfr/react-dsfr/Input'
-import Select from '@codegouvfr/react-dsfr/Select'
+import {Tab, Tabs} from '@mui/material'
+import {useSearchParams} from 'next/navigation'
 
 import AgencyExportForm from '@/components/export/agency-export-form.js'
+import ExportFormHeader from '@/components/export/export-form-header.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
 import {ZONE_ICONS} from '@/components/zones/zone-icons.js'
 import {zoneTypePresentations} from '@/components/zones/zone-types.js'
@@ -267,7 +269,7 @@ function buildExportFilterSummary(item, optionLabelMaps) {
   if (item.filters?.kind === 'agence-eau') {
     return [{
       label: 'Zones',
-      value: zoneIds.length > 0 ? formatSelectedFilterValues(zoneIds, optionLabelMaps.agencyZone) : 'Toutes les zones habilitées'
+      value: zoneIds.length > 0 ? formatSelectedFilterValues(zoneIds, optionLabelMaps.agencyZone) : 'Toutes les zones accessibles'
     }]
   }
 
@@ -495,6 +497,21 @@ const ExportHistoryItem = ({
   )
 }
 
+const exportTypes = [
+  {value: 'volumes', label: 'Volumes et index déclarés'},
+  {value: 'agence-eau', label: 'Export annuel Agence de l’eau'}
+]
+
+function ExportTypePanel({value, selected, hasTabs, children}) {
+  if (!hasTabs) return children
+
+  return (
+    <div role='tabpanel' id={`export-panel-${value}`} aria-labelledby={`export-tab-${value}`} hidden={value !== selected}>
+      {children}
+    </div>
+  )
+}
+
 const ExportForm = ({
   options: availableOptions,
   optionsError,
@@ -505,7 +522,9 @@ const ExportForm = ({
 }) => {
   const options = availableOptions ?? {}
   const agency = canExportAgency ? options.agency : null
-  const [kind, setKind] = useState(canExportVolumes ? 'volumes' : 'agence-eau')
+  const hasTabs = canExportVolumes && Boolean(agency)
+  const searchParams = useSearchParams()
+  const kind = !canExportVolumes || (agency && searchParams.get('type') === 'agence-eau') ? 'agence-eau' : 'volumes'
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [exports, setExports] = useState(initialExports)
   const [selectedUsageIds, setSelectedUsageIds] = useState([])
@@ -687,145 +706,156 @@ const ExportForm = ({
     <div className='flex flex-col gap-8'>
       <section className='border border-gray-200 bg-white p-4 md:p-5'>
         {error && <Alert className='fr-mb-3w' small severity='error' description={error} />}
-        {canExportVolumes && agency && (
-          <Select
-            className='fr-mb-3w'
-            label='Type d’export'
-            disabled={!hydrated || submitting}
-            nativeSelectProps={{value: kind, onChange: event => {
-              setKind(event.target.value)
+        {hasTabs && (
+          <Tabs
+            aria-label='Type d’export'
+            className='fr-mb-3w border-b border-[var(--border-default-grey)]'
+            value={kind}
+            selectionFollowsFocus
+            onChange={(_event, value) => {
+              const url = new URL(window.location.href)
+              url.searchParams.set('type', value)
+              window.history.replaceState(null, '', url)
               setError(null)
-            }}}
+            }}
           >
-            <option value='volumes'>Volumes et index déclarés</option>
-            <option value='agence-eau'>Export annuel Agence de l’eau</option>
-          </Select>
+            {exportTypes.map(({value, label}) => (
+              <Tab
+                key={value}
+                id={`export-tab-${value}`}
+                aria-controls={`export-panel-${value}`}
+                value={value}
+                label={label}
+                disabled={!hydrated || submitting}
+                sx={{minWidth: 0, flex: {xs: 1, sm: '0 1 auto'}, textTransform: 'none'}}
+              />
+            ))}
+          </Tabs>
         )}
         {(!availableOptions || (!canExportVolumes && !agency)) && (
           <Alert small severity='error' description={optionsError || 'Les paramètres de cet export sont indisponibles.'} />
         )}
-        {kind === 'agence-eau' && agency && (
-          <AgencyExportForm agency={agency} zoneOptions={agencyZoneOptions} hydrated={hydrated} submitting={submitting} onSubmit={submitExport} />
+        {agency && (
+          <ExportTypePanel value='agence-eau' selected={kind} hasTabs={hasTabs}>
+            <AgencyExportForm agency={agency} zoneOptions={agencyZoneOptions} hydrated={hydrated} submitting={submitting} onSubmit={submitExport} />
+          </ExportTypePanel>
         )}
-        {kind === 'volumes' && canExportVolumes && availableOptions && (
-          <form className='flex flex-col gap-4' onSubmit={handleVolumeSubmit}>
-            <fieldset disabled={!hydrated} className='m-0 flex min-w-0 flex-col gap-4 border-0 p-0'>
-              <div>
-                <h2 className='fr-h5 fr-mb-1w'>
-                  Paramètres de l’export
-                </h2>
-                <p className='fr-text--sm fr-mb-0 text-gray-700'>
+        {canExportVolumes && availableOptions && (
+          <ExportTypePanel value='volumes' selected={kind} hasTabs={hasTabs}>
+            <form className='flex flex-col gap-4' onSubmit={handleVolumeSubmit}>
+              <fieldset disabled={!hydrated} className='m-0 flex min-w-0 flex-col gap-4 border-0 p-0'>
+                <ExportFormHeader kind='volumes' title='Paramètres de l’export'>
                   L’onglet Données contient les volumes et les index déclarés lorsqu’ils sont disponibles. La génération du fichier peut prendre quelques minutes selon la période et le nombre de points concernés. Une fois prêt, il est disponible dans l’historique en bas de cette page.
-                </p>
-              </div>
+                </ExportFormHeader>
 
-              <div className='flex flex-col gap-2'>
-                <p className='fr-text--sm fr-mb-0 font-medium text-gray-700'>
-                  Périodes prédéfinies
-                </p>
-
-                <div className='flex flex-wrap gap-2'>
-                  {periodPresets.map(preset => (
-                    <button
-                      key={preset.label}
-                      type='button'
-                      className='fr-tag'
-                      onClick={() => applyPeriodPreset(preset)}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
-                <Input
-                  label='Date de début *'
-                  nativeInputProps={{
-                    max: todayDate,
-                    type: 'date',
-                    value: startDate,
-                    required: true,
-                    onChange: event => setStartDate(event.target.value)
-                  }}
-                />
-
-                <Input
-                  label='Date de fin *'
-                  nativeInputProps={{
-                    max: todayDate,
-                    type: 'date',
-                    value: endDate,
-                    required: true,
-                    onChange: event => setEndDate(event.target.value)
-                  }}
-                />
-              </div>
-
-              <div className='flex flex-col gap-4 border-t border-gray-200 pt-4'>
-                <div>
-                  <h2 className='fr-h5 fr-mb-1w'>
-                    Paramètres optionnels
-                  </h2>
-                  <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                    Par défaut, le fichier d’export contiendra toutes les options possibles ci-dessous.
+                <div className='flex flex-col gap-2'>
+                  <p className='fr-text--sm fr-mb-0 font-medium text-gray-700'>
+                    Périodes prédéfinies
                   </p>
+
+                  <div className='flex flex-wrap gap-2'>
+                    {periodPresets.map(preset => (
+                      <button
+                        key={preset.label}
+                        type='button'
+                        className='fr-tag'
+                        onClick={() => applyPeriodPreset(preset)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                <GroupedMultiselect
-                  label='Usages'
-                  placeholder='Tous les usages'
-                  options={usageOptions}
-                  value={selectedUsageIds}
-                  onChange={setSelectedUsageIds}
-                />
-
-                <GroupedMultiselect
-                  label='Zones'
-                  placeholder='Toutes les zones accessibles'
-                  options={zoneOptions}
-                  value={selectedZoneIds}
-                  onChange={setSelectedZoneIds}
-                />
-
-                <GroupedMultiselect
-                  searchable
-                  label='Zones hydrologiques SANDRE'
-                  hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
-                  placeholder='Toutes les zones hydrologiques SANDRE'
-                  options={sandreZoneOptions}
-                  value={selectedSandreZoneIds}
-                  onChange={setSelectedSandreZoneIds}
-                />
-
-                <GroupedMultiselect
-                  label='Type de milieu du point'
-                  placeholder='Tous les types de milieu'
-                  options={waterBodyTypeOptions}
-                  value={selectedWaterBodyTypes}
-                  onChange={setSelectedWaterBodyTypes}
-                />
-
-                {options.canExportMeterReadings === true && (
-                  <Checkbox
-                    options={[{
-                      label: 'Inclure les index des compteurs (nouvel onglet)',
-                      nativeInputProps: {
-                        checked: includeMeterReadings,
-                        onChange: event => setIncludeMeterReadings(event.target.checked)
-                      }
-                    }]}
+                <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
+                  <Input
+                    label='Date de début *'
+                    nativeInputProps={{
+                      max: todayDate,
+                      type: 'date',
+                      value: startDate,
+                      required: true,
+                      onChange: event => setStartDate(event.target.value)
+                    }}
                   />
-                )}
-              </div>
 
-              <div>
-                <Button type='submit' disabled={submitting}>
-                  {submitting ? 'Demande en cours...' : 'Créer l’export'}
-                </Button>
-              </div>
-            </fieldset>
-          </form>
+                  <Input
+                    label='Date de fin *'
+                    nativeInputProps={{
+                      max: todayDate,
+                      type: 'date',
+                      value: endDate,
+                      required: true,
+                      onChange: event => setEndDate(event.target.value)
+                    }}
+                  />
+                </div>
+
+                <div className='flex flex-col gap-4 border-t border-gray-200 pt-4'>
+                  <div>
+                    <h2 className='fr-h5 fr-mb-1w'>
+                      Paramètres optionnels
+                    </h2>
+                    <p className='fr-text--sm fr-mb-0 text-gray-700'>
+                      Par défaut, le fichier d’export contiendra toutes les options possibles ci-dessous.
+                    </p>
+                  </div>
+
+                  <GroupedMultiselect
+                    label='Usages'
+                    placeholder='Tous les usages'
+                    options={usageOptions}
+                    value={selectedUsageIds}
+                    onChange={setSelectedUsageIds}
+                  />
+
+                  <GroupedMultiselect
+                    label='Zones'
+                    placeholder='Toutes les zones accessibles'
+                    options={zoneOptions}
+                    value={selectedZoneIds}
+                    onChange={setSelectedZoneIds}
+                  />
+
+                  <GroupedMultiselect
+                    searchable
+                    label='Zones hydrologiques SANDRE'
+                    hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
+                    placeholder='Toutes les zones hydrologiques SANDRE'
+                    options={sandreZoneOptions}
+                    value={selectedSandreZoneIds}
+                    onChange={setSelectedSandreZoneIds}
+                  />
+
+                  <GroupedMultiselect
+                    label='Type de milieu du point'
+                    placeholder='Tous les types de milieu'
+                    options={waterBodyTypeOptions}
+                    value={selectedWaterBodyTypes}
+                    onChange={setSelectedWaterBodyTypes}
+                  />
+
+                  {options.canExportMeterReadings === true && (
+                    <Checkbox
+                      options={[{
+                        label: 'Inclure les index des compteurs (nouvel onglet)',
+                        nativeInputProps: {
+                          checked: includeMeterReadings,
+                          onChange: event => setIncludeMeterReadings(event.target.checked)
+                        }
+                      }]}
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <Button type='submit' disabled={submitting}>
+                    {submitting ? 'Demande en cours...' : 'Créer l’export'}
+                  </Button>
+                </div>
+              </fieldset>
+            </form>
+          </ExportTypePanel>
         )}
       </section>
 

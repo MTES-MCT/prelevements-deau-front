@@ -1,5 +1,4 @@
 import Alert from '@codegouvfr/react-dsfr/Alert'
-import Link from 'next/link'
 import {redirect} from 'next/navigation'
 
 import ExportForm from '@/components/export/export-form.js'
@@ -54,25 +53,11 @@ const Page = async () => {
 
       <main className='min-h-screen bg-[#f7f7fb] pb-12'>
         <div className='fr-container pt-8 md:pt-10'>
-          <div className='mb-6 flex flex-col gap-4 md:flex-row md:items-start md:justify-between'>
-            <div>
-              <h1 className='fr-h2 fr-mb-2w'>
-                Exports
-              </h1>
-
-              <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                Téléchargez les données de prélèvement des zones auxquelles vous avez accès, au format Excel.
-              </p>
-            </div>
-
-            {canExportVolumes && (
-              <Link
-                className='fr-link fr-icon-question-line fr-link--icon-left shrink-0'
-                href='/exports/aide'
-              >
-                Lexique du fichier exporté
-              </Link>
-            )}
+          <div className='mb-6'>
+            <h1 className='fr-h2 fr-mb-2w'>Exports</h1>
+            <p className='fr-text--sm fr-mb-0 text-gray-700'>
+              Téléchargez les données de prélèvement des zones auxquelles vous avez accès, au format Excel.
+            </p>
           </div>
 
           {canExport ? (

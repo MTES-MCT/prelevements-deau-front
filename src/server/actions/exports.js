@@ -18,6 +18,10 @@ export async function getDataExportOptionsAction() {
   return withErrorHandling(async () => fetchJSON('api/exports/options'))
 }
 
+export async function getExportGlossaryAction() {
+  return withErrorHandling(async () => fetchJSON('api/exports/glossary'), {forbiddenOnAccessDenied: false})
+}
+
 export async function listDataExportsAction() {
   return withErrorHandling(async () => fetchJSON('api/exports'))
 }

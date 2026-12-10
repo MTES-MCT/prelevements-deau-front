@@ -6,6 +6,7 @@ import Alert from '@codegouvfr/react-dsfr/Alert'
 import Button from '@codegouvfr/react-dsfr/Button'
 import Select from '@codegouvfr/react-dsfr/Select'
 
+import ExportFormHeader from '@/components/export/export-form-header.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
 import {agencyCampaignPeriod, getAgencyCampaignSelection} from '@/lib/data-export-filters.js'
 
@@ -28,17 +29,14 @@ const AgencyExportForm = ({agency, zoneOptions, hydrated, submitting, onSubmit})
         if (available) onSubmit({kind: 'agence-eau', year, zoneIds})
       }}
     >
-      <div>
-        <h2 className='fr-h5 fr-mb-1w'>Export annuel Agence de l’eau</h2>
-        <p className='fr-text--sm fr-mb-0'>
-          Le classeur contient les préleveurs, les points de prélèvement et une ligne par compteur avec les index et le volume de la campagne en m³.
-        </p>
-      </div>
+      <ExportFormHeader kind='agence-eau' title='Export annuel Agence de l’eau'>
+        Le classeur contient les préleveurs, les points de prélèvement et une ligne par compteur avec les index et le volume de la campagne en m³.
+      </ExportFormHeader>
       {agency.zones.length > 0 && (
         <GroupedMultiselect
           label='Zones'
           disabled={!hydrated || submitting}
-          placeholder='Toutes les zones habilitées'
+          placeholder='Toutes les zones accessibles'
           options={zoneOptions}
           value={zoneIds}
           onChange={changeZones}

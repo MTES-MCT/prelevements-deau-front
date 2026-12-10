@@ -171,6 +171,31 @@ const api = createServer(async (request, response) => {
     })
   }
 
+  if (meterRole && pathname === '/api/exports/glossary') {
+    if (!standardExport && !annualExport) return send(403, {message: 'Droits insuffisants'})
+    const glossaries = {}
+    if (standardExport) {
+      glossaries.volumes = [{name: 'Données', fields: [{name: 'Type de mesure', description: 'Nature de la mesure enregistrée.'}]}]
+      if (meterRole === 'ADMIN') {
+        glossaries.volumes.push({name: 'Index des compteurs', fields: [{name: 'ID du relevé', description: 'Identifiant du relevé physique.'}]})
+      }
+    }
+
+    if (annualExport) {
+      glossaries['agence-eau'] = [
+        {name: 'Tout le classeur', fields: [{name: 'Année de campagne', description: 'Année de fin de la campagne.'}]},
+        {name: 'Préleveurs', fields: [{name: 'SIRET', description: 'Identifiant de l’établissement.'}]},
+        {name: 'Compteurs', fields: [
+          {name: 'Index de fin (m³)', description: 'Dernier index de la campagne.'},
+          {name: 'Volume de campagne (m³)', description: 'Volume prélevé pendant la campagne.'}
+        ]},
+        {name: 'Points de prélèvement', fields: [{name: 'Code INSEE', description: 'Code de la commune du point.'}]}
+      ]
+    }
+
+    return send(200, glossaries)
+  }
+
   if (meterRole && pathname === '/api/exports') {
     const items = syntheticExports.get(request.headers.authorization) ?? []
     if (request.method === 'POST') {
