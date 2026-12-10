@@ -64,7 +64,8 @@ async function openDashboard(page, context, role, {stations = false, holdCampaig
   } else {
     await expect(trigger.getByText(role === 'DECLARANT' ? 'Dropt' : 'Gironde', {exact: true})).toBeVisible()
   }
-  await expect.poll(async () => (await requests()).length).toBe(1)
+  // The flow chart can request its own volumes before the first poll.
+  await expect.poll(async () => (await requests()).filter(read => read.sections === 'registeredPrelevements,volumesByUsage').length).toBe(1)
   return {trigger, requests, control}
 }
 
