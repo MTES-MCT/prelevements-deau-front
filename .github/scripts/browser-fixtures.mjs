@@ -161,7 +161,12 @@ const api = createServer(async (request, response) => {
       zones: standardExport ? [{id: targetId, type: 'SAGE', name: 'Zone de l’export classique'}] : [],
       ...(annualExport && {agency: {
         years: [2027, 2026, 2025], currentYear: 2027, defaultYear: 2026,
-        zones: [{id: zoneId, type: 'SAGE', name: 'Zone Agence de test'}]
+        yearsByZone: {[zoneId]: [2025], [streamId]: [2027, 2026]},
+        zones: [
+          {id: zoneId, type: 'SAGE', name: 'Zone Agence de test'},
+          {id: streamId, type: 'SAGE', name: 'Zone Agence récente'},
+          {id: sourceId, type: 'SAGE', name: 'Zone Agence vide'}
+        ]
       }})
     })
   }

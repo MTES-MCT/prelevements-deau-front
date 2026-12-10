@@ -73,3 +73,14 @@ export function getSandreZoneFilterLabels(filters = {}, optionLabels = new Map()
 export function agencyCampaignPeriod(year) {
   return `du 1er novembre ${year - 1} au 31 octobre ${year}`
 }
+
+export function getAgencyCampaignSelection(agency, zoneIds, previousYear) {
+  let years = agency.years
+  if (zoneIds.length > 0 && agency.yearsByZone) {
+    const scoped = new Set(zoneIds.flatMap(id => agency.yearsByZone[id] ?? []))
+    years = years.filter(year => scoped.has(year))
+  }
+
+  const year = years.includes(previousYear) ? previousYear : years.find(value => value < agency.currentYear) ?? years[0] ?? null
+  return {years, year}
+}

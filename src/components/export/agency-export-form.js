@@ -7,12 +7,19 @@ import Button from '@codegouvfr/react-dsfr/Button'
 import Select from '@codegouvfr/react-dsfr/Select'
 
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
-import {agencyCampaignPeriod} from '@/lib/data-export-filters.js'
+import {agencyCampaignPeriod, getAgencyCampaignSelection} from '@/lib/data-export-filters.js'
 
 const AgencyExportForm = ({agency, zoneOptions, hydrated, submitting, onSubmit}) => {
-  const [year, setYear] = useState(agency.defaultYear ?? agency.years[0] ?? '')
+  const [preferredYear, setPreferredYear] = useState(agency.defaultYear)
   const [zoneIds, setZoneIds] = useState([])
+  const {years, year} = getAgencyCampaignSelection(agency, zoneIds, preferredYear)
   const available = Boolean(year && agency.zones.length > 0)
+
+  const changeZones = ids => {
+    setZoneIds(ids)
+    setPreferredYear(getAgencyCampaignSelection(agency, ids, year).year)
+  }
+
   return (
     <form
       className='flex flex-col gap-4'
@@ -27,14 +34,24 @@ const AgencyExportForm = ({agency, zoneOptions, hydrated, submitting, onSubmit})
           Le classeur contient les préleveurs, les points de prélèvement et une ligne par compteur avec les index et le volume de la campagne en m³.
         </p>
       </div>
+      {agency.zones.length > 0 && (
+        <GroupedMultiselect
+          label='Zones'
+          disabled={!hydrated || submitting}
+          placeholder='Toutes les zones habilitées'
+          options={zoneOptions}
+          value={zoneIds}
+          onChange={changeZones}
+        />
+      )}
       {available ? (
         <>
           <Select
             label='Année de campagne'
             disabled={!hydrated || submitting}
-            nativeSelectProps={{value: year, onChange: event => setYear(Number(event.target.value))}}
+            nativeSelectProps={{value: year, onChange: event => setPreferredYear(Number(event.target.value))}}
           >
-            {agency.years.map(value => (
+            {years.map(value => (
               <option key={value} value={value}>{value}{value === agency.currentYear ? ' (en cours)' : ''}</option>
             ))}
           </Select>
@@ -42,20 +59,12 @@ const AgencyExportForm = ({agency, zoneOptions, hydrated, submitting, onSubmit})
             Période {agencyCampaignPeriod(year)}.
             {year === agency.currentYear && ' Cette campagne est en cours. Les index de clôture et les volumes annuels peuvent être incomplets.'}
           </p>
-          <GroupedMultiselect
-            label='Zones'
-            disabled={!hydrated || submitting}
-            placeholder='Toutes les zones habilitées'
-            options={zoneOptions}
-            value={zoneIds}
-            onChange={setZoneIds}
-          />
           <div>
             <Button type='submit' disabled={!hydrated || submitting}>{submitting ? 'Demande en cours…' : 'Créer l’export'}</Button>
           </div>
         </>
       ) : (
-        <Alert small severity='info' description='Aucune campagne disponible pour vos zones habilitées.' />
+        <Alert small severity='info' description='Aucune campagne disponible sur ce périmètre.' />
       )}
     </form>
   )
