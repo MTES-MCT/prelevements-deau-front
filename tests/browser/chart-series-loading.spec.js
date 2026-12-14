@@ -52,6 +52,7 @@ test('les dates ISO de l’exploitation chargent le graphique avec des bornes AP
   // The exploitation header can place the deferred chart below the viewport.
   await page.getByText('Ressources', {exact: true}).scrollIntoViewIfNeeded()
   await expect(page.getByRole('figure', {name: 'Graphique séries temporelles'})).toBeVisible({timeout: 15_000})
+  await expect(page.getByText('Certaines mesures proviennent de déclarations non vérifiées ou à clarifier.')).toBeVisible()
   await expect(page.getByLabel('Totaux sur la période affichée')).toContainText(/300\s*m³/)
   await expect.poll(async () => aggregates(await getRequests(context, apiToken)).filter(request => request.completedAt).length).toBe(2)
   const requests = await getRequests(context, apiToken)

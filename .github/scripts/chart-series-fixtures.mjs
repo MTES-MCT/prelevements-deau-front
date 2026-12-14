@@ -118,7 +118,7 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     const isVolume = searchParams.get('metricTypeCode') === 'volume'
     if (control?.failDebit && searchParams.get('metricTypeCode') === 'débit') return respond(500, {message: 'Débit indisponible'})
     return respond(200, {
-      metadata: {frequency: searchParams.get('aggregationFrequency'), unit: isVolume ? 'm³' : 'm³/h', valueType: isVolume ? 'cumulative' : 'instantaneous', exactVolumesEstimated: isVolume,
+      metadata: {frequency: searchParams.get('aggregationFrequency'), unit: isVolume ? 'm³' : 'm³/h', valueType: isVolume ? 'cumulative' : 'instantaneous', exactVolumesEstimated: isVolume, hasUnverifiedDeclarations: isVolume,
         ...(control?.nativePrecision ? {nativeTemporal: true, precision: 15} : {})},
       values: control?.emptyVolume && isVolume ? [] : isTotal
         ? [{date: searchParams.get('startDate'), value: 77}]

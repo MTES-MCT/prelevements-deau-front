@@ -4,6 +4,8 @@ import {createValidationError} from '@/lib/action-errors.js'
 
 import {revalidatePath} from 'next/cache'
 
+import {REUNION_FILE_TYPES} from '@/lib/native-declaration.js'
+import {checkReunionFile} from '@/lib/declaration-file-report.js'
 import {WITHDRAWAL_PREVIEW_TIMEOUT_MS} from '@/lib/declaration.js'
 import {buildDeclarationFeedSearchParams} from '@/lib/declaration-feed.js'
 import {fetchJSON, withErrorHandling} from '@/server/api-wrapper.js'
@@ -24,6 +26,25 @@ const getCachedDeclaration = cachePerRequest(async declarationId => withErrorHan
 
   return fetchJSON(`api/declarations/${declarationId}`)
 }))
+
+export async function validateDeclarationFileAction(type, file) {
+  return withErrorHandling(async () => {
+    if (!REUNION_FILE_TYPES.has(type) || !(file instanceof File)) {
+      throw createValidationError('Fichier ou format de déclaration incorrect.')
+    }
+    const error = checkReunionFile(file)
+    if (error) return error
+
+    const body = new FormData()
+    body.append('type', type)
+    body.append('files', file)
+    body.append('fileTypes', type)
+    const result = await fetchJSON('api/declarations/validate-files', {method: 'POST', body})
+    const report = result?.data?.files?.[0]?.validationReport
+    if (!result?.success || !Array.isArray(report?.errors)) throw {code: 'INVALID_RESPONSE'}
+    return report
+  }, {forbiddenOnAccessDenied: false})
+}
 
 export async function createDeclarationAction({
   type,
@@ -369,4 +390,16 @@ export async function revalidateDeclarationPaths(declarationId) {
     revalidatePath(`/declarations/${declarationId}`)
     revalidatePath(`/mes-declarations/${declarationId}`)
   }
+}
+
+export async function verifyDeclarationAction({declarationId, sourceId, action, revision, note}) {
+  return withErrorHandling(async () => {
+    const response = await fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}/verification`, {
+      method: 'POST',
+      body: {action, revision, note: note?.trim() || undefined}
+    })
+    await revalidateDeclarationPaths(declarationId)
+    revalidatePath(`/declarations/${encodeURIComponent(sourceId)}`)
+    return response
+  }, {forbiddenOnAccessDenied: false})
 }

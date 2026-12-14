@@ -90,18 +90,29 @@ export function isMeterTelemetrySource(source) {
   return source?.type === 'API' && source?.metadata?.calculationStrategy === 'METER'
 }
 
+export function isImportedDnDeclaration(declaration, source = declaration?.source) {
+  return declaration?.importSourceId?.startsWith('reunion:DN:') || source?.metadata?.provenance === 'DN'
+}
+
+export function isEmptyDnDeclaration(declaration, source = declaration?.source) {
+  if (!isImportedDnDeclaration(declaration, source)) return false
+  // Historical measurements are paged. An empty preview can still have values on the server.
+  const chunks = source?.chunks ?? []
+  return (source?._count?.chunks ?? chunks.length) === chunks.length
+    && chunks.every(chunk => chunk._count?.chunkValues === 0)
+}
+
 export function getDeclarationAdminCapabilities(source, role) {
   const canManage = role === 'ADMIN' && Boolean(source?.declaration?.id)
     && source?.readOnly !== true && !isMeterTelemetrySource(source)
-  const historicalDn = source?.declaration?.importSourceId?.startsWith('reunion:DN:')
-    || (source?.metadata?.provenance === 'DN' && source?.metadata?.historicalAccepted === true)
+  const historicalDn = isImportedDnDeclaration(source?.declaration, source)
   return {
     canReplay: canManage && !source.declaration.withdrawnAt && source.declaration.processingStatus !== 'WITHDRAWN' && !historicalDn && source?.canReplay !== false && (source.declaration.files?.length ?? 0) > 0
   }
 }
 
 export function isPointReconciliationRelevant(declaration, source = declaration?.source) {
-  return source?.type === 'DECLARATION' && declaration?.dataSourceType === 'SPREADSHEET'
+  return source?.type === 'DECLARATION' && declaration?.dataSourceType === 'SPREADSHEET' && !isEmptyDnDeclaration(declaration, source)
 }
 
 export function shouldLoadAvailablePointsForDeclaration({currentRole, declaration, source}) {

@@ -4,6 +4,9 @@ import {Notice} from '@codegouvfr/react-dsfr/Notice'
 import {Tag} from '@codegouvfr/react-dsfr/Tag'
 import Link from 'next/link'
 
+import FileReport from '@/components/declarations/validateur/file-report.js'
+import VerificationBadge from '@/components/declarations/verification-badge.js'
+
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
 import {getDeclarationTypeLabel} from '@/lib/declaration-types.js'
@@ -17,6 +20,7 @@ import {
   getSourceReadingDateLabel,
   getTelemetryConnectorName,
   isDeclarationTreatmentPending,
+  isEmptyDnDeclaration,
   isManualQuickDeclarationSource,
   isQuickDeclarationWithdrawn,
   isMeterTelemetrySource,
@@ -425,10 +429,6 @@ function getContextTitle({kind, showDeclarant}) {
   return 'Déclarant concerné / points'
 }
 
-function shouldShowStatusBadge({kind, status}) {
-  return !(status === 'VALIDATED' && kind !== 'SPREADSHEET')
-}
-
 const getContactRows = declarant => [
   declarant?.user?.email
     ? {
@@ -519,6 +519,7 @@ const FileList = ({files = [], declarationType}) => {
           <span className='fr-hint-text fr-mb-0'>
             {getDeclarationTypeLabel(file.type, declarationType)}
           </span>
+          <FileReport report={file.validationReport} />
         </li>
       ))}
     </ul>
@@ -555,6 +556,7 @@ const ContactSummary = ({declarant, label}) => {
 
 const DeclarationOverview = ({
   actions = null,
+  verification = null,
   declarantName,
   declaration,
   periodLabel,
@@ -590,7 +592,8 @@ const DeclarationOverview = ({
   const hasFiles = (declaration.files?.length ?? 0) > 0
   const showFooter = hasFiles || showContacts
   const footerGridClassName = getFooterGridClassName({hasFiles, showContacts})
-  const showStatusBadge = shouldShowStatusBadge({kind, status})
+  const showStatusBadge = status !== 'VALIDATED' && status !== 'COMPLETED'
+    && !(associationActionStatusCodes.has(status) && isEmptyDnDeclaration(declaration, source))
   const contextTitle = getContextTitle({kind, showDeclarant})
 
   return (
@@ -604,6 +607,7 @@ const DeclarationOverview = ({
                 iconClassName={presentation.iconClassName}
                 label={presentation.label}
               />
+              <VerificationBadge status={declaration.verificationStatus} />
               {showStatusBadge && <StatusChip value={status} />}
               {displayedAotDecreeNumber && <Tag> AOT {displayedAotDecreeNumber}</Tag>}
             </div>
@@ -690,6 +694,8 @@ const DeclarationOverview = ({
             )}
           </div>
         )}
+
+        {verification}
 
         {declaration.comment && (
           <div className='border-t border-gray-100 pt-4'>

@@ -28,6 +28,7 @@ test('prépare une requête paginée avec les valeurs par défaut', t => {
     pageSize: '25',
     pointsToAssociate: undefined,
     startDate: undefined,
+    verificationStatuses: undefined,
     types: 'MANUAL'
   })
 })
@@ -66,4 +67,14 @@ test('construit une URL canonique sans valeurs par défaut ni paramètres étran
     types: DEFAULT_DECLARATION_TYPES,
     unused: 'ignored'
   }), '/declarations?declarant=Agence+de+l%27eau&pageSize=50')
+})
+
+test('le filtre de vérification garde les valeurs autorisées et suit la pagination', t => {
+  const criteria = getDeclarationInstructionFilters({verificationStatuses: 'VERIFIE,A_CLARIFIER,INCONNU,A_CLARIFIER', page: '3'})
+  t.is(criteria.verificationStatuses, 'A_CLARIFIER,VERIFIE')
+  t.is(getDeclarationInstructionRequestOptions(criteria).verificationStatuses, criteria.verificationStatuses)
+  t.is(getDeclarationInstructionURL('/declarations', criteria), '/declarations?page=3&verificationStatuses=A_CLARIFIER%2CVERIFIE')
+  for (const value of ['INCONNU', 'VERIFIE,A_CLARIFIER,NON_VERIFIE', '']) {
+    t.is(getDeclarationInstructionFilters({verificationStatuses: value}).verificationStatuses, undefined)
+  }
 })

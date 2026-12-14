@@ -134,3 +134,72 @@ for (const scenario of nativeReadingScenarios) {
     await expect(dateSummary).toHaveText(scenario.dateLabel)
   })
 }
+
+test('un agent ajoute une note, vérifie puis rétablit le statut à clarifier', async ({page, context}) => {
+  await authenticate(context, 'INSTRUCTOR', 'verification-agent')
+  await page.goto(`${frontUrl}/declarations/${nativeIds.source}`)
+  const panel = page.getByRole('region', {name: 'Vérification de la déclaration'})
+  await expect(page.locator('.fr-badge').filter({hasText: 'À clarifier'})).toBeVisible()
+  await expect(panel).toContainText('Agent synthétique')
+  await expect(panel.getByRole('button', {name: 'Vérifier la déclaration'})).toBeEnabled()
+  await panel.getByText('Ajouter une note interne').press('Enter')
+  await panel.getByRole('textbox').fill('Note confidentielle')
+  await panel.getByRole('button', {name: 'Enregistrer la note seule'}).click()
+  await expect(panel.getByText(/Historique des vérifications/)).toContainText('(2)')
+  await panel.getByRole('button', {name: 'Vérifier la déclaration'}).click()
+  await expect(page.locator('.fr-badge').filter({hasText: 'Vérifié'})).toBeVisible()
+  await expect(panel).toContainText('Agent PE')
+  await panel.getByRole('button', {name: 'Annuler la vérification'}).click()
+  await expect(page.locator('.fr-badge').filter({hasText: 'À clarifier'})).toBeVisible()
+  await panel.getByText(/Historique des vérifications/).click()
+  await expect(panel.getByText('Note confidentielle')).toBeVisible()
+  await expect(panel.getByText(/Historique des vérifications/)).toContainText('(4)')
+})
+
+for (const role of ['INSTRUCTOR', 'DECLARANT']) {
+  test(`${role} peut lire le statut et les alertes d’un dossier vide sans droit de vérification`, async ({page, context}) => {
+    await authenticate(context, role, 'verification-empty-observer')
+    await page.goto(frontUrl + (role === 'INSTRUCTOR' ? `/declarations/${nativeIds.source}` : `/mes-declarations/${nativeIds.declaration}`))
+    await expect(page.locator('.fr-badge').filter({hasText: 'À clarifier'})).toBeVisible()
+    await expect(page.getByText('Aucune mesure exploitable')).toBeVisible()
+    await expect(page.getByText('Points à associer', {exact: true})).toHaveCount(0)
+    await expect(page.getByRole('button', {name: 'Vérifier la déclaration'})).toHaveCount(0)
+    await expect(page.getByText('Ajouter une note interne')).toHaveCount(0)
+    await page.getByText('Voir le détail', {exact: true}).click()
+    await expect(page.getByText('Cellule B6', {exact: true})).toBeVisible()
+    if (role === 'DECLARANT') {
+      await expect(page.getByText(/Agent synthétique/)).toHaveCount(0)
+      await expect(page.getByText(/Historique des vérifications/)).toHaveCount(0)
+    }
+  })
+}
+
+test('le filtre de vérification attend la confirmation et actualise la liste des agents', async ({page, context}) => {
+  await authenticate(context, 'INSTRUCTOR', 'verification-agent')
+  await page.goto(frontUrl + '/declarations')
+  const filter = page.getByRole('button', {name: 'Statut de vérification'})
+  await expect(page.locator('.fr-badge').filter({hasText: 'À clarifier'})).toBeVisible()
+  await filter.click()
+  await page.getByRole('option', {name: 'Non vérifié', exact: true}).click()
+  await page.getByRole('button', {name: 'Annuler', exact: true}).click()
+  await expect(page).toHaveURL(frontUrl + '/declarations')
+  await filter.click()
+  await page.getByRole('option', {name: 'Non vérifié', exact: true}).click()
+  await page.getByRole('option', {name: 'Vérifié', exact: true}).click()
+  await page.getByRole('button', {name: 'Appliquer', exact: true}).click()
+  await expect(page).toHaveURL(/verificationStatuses=NON_VERIFIE%2CVERIFIE/)
+  await expect(page.getByText('Aucune déclaration ne correspond à ces paramètres')).toBeVisible()
+  await page.getByRole('button', {name: 'Réinitialiser'}).click()
+  await expect(page.locator('.fr-badge').filter({hasText: 'À clarifier'})).toBeVisible()
+})
+
+for (const role of ['INSTRUCTOR', 'DECLARANT']) {
+  test(`${role} ne voit aucun badge après le retour à non vérifié`, async ({page, context}) => {
+    await authenticate(context, role, 'reset')
+    await page.goto(frontUrl + (role === 'INSTRUCTOR' ? `/declarations/${nativeIds.source}` : `/mes-declarations/${nativeIds.declaration}`))
+    await expect(page.getByRole('heading', {name: 'Données déclarées'})).toBeVisible()
+    await expect(page.locator('.fr-badge').filter({hasText: /vérifié|clarifier/i})).toHaveCount(0)
+    await expect(page.getByText('Données non vérifiées', {exact: true})).toHaveCount(role === 'INSTRUCTOR' ? 1 : 0)
+    await expect(page.getByText(/Vérification à refaire après correction/).filter({visible: true})).toHaveCount(role === 'INSTRUCTOR' ? 1 : 0)
+  })
+}

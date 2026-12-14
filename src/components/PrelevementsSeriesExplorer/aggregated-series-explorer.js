@@ -599,6 +599,7 @@ const AggregatedSeriesExplorer = ({
     [currentParameters]
   )
 
+  const hasUnverified = currentParameters.some(parameter => seriesMap.get(parameter)?.metadata?.hasUnverifiedDeclarations)
   const nativeWarnings = [...new Set(currentParameters.map(parameter => seriesMap.get(parameter)?.metadata?.warning).filter(Boolean))]
 
   const hasDistributedData = useMemo(
@@ -855,6 +856,11 @@ const AggregatedSeriesExplorer = ({
                 </Box>
               )}
             </Box>
+          )}
+          {!isLoading && !error && hasUnverified && (
+            <p className='fr-text--sm fr-mb-1w'>
+              Certaines mesures proviennent de déclarations non vérifiées ou à clarifier.
+            </p>
           )}
           {nativeWarnings.map(warning => <p key={warning} className='fr-text--sm fr-mt-1w'>{warning}</p>)}
           <ChartWithRangeSlider

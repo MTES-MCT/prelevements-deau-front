@@ -1,6 +1,7 @@
-// Synthetic values only; no database, outbound requests or mutation endpoints.
+// Synthetic values only; no database or outbound requests.
 export const nativeIds = {source: '16161616-1616-4616-8616-161616161601', declaration: '16161616-1616-4616-8616-161616161602'}
 export const isNativeDeclarationFixture = (authorization = '') => authorization.startsWith('Bearer browser-test-native-declaration-')
+const verifications = new Map()
 const requests = new Map()
 const mapRequests = new Map()
 export const nativeReadingScenarios = [
@@ -27,6 +28,47 @@ export async function handleNativeDeclarationFixture(request, send) {
     chunks: ['volume', 'température'].map((parameter, index) => ({id: `native-${index}`, instructionStatus: 'AUTOMATICALLY_VALIDATED', canReconcile: false,
       pointPrelevementId: 'synthetic-point', pointPrelevement: {id: 'synthetic-point', name: 'Forage synthétique', flowType: 'PRELEVEMENT'},
       metadata: {nativeTemporal: true, parameter, frequency: index ? 'instant' : '1 month', unit: index ? 'degrés Celsius' : 'm³'}, minDate: '2026-01-01', maxDate: '2026-01-31', _count: {chunkValues: index ? 51 : 1}, chunkValues: []}))}
+  if (authorization.includes('-verification-')) {
+    source.metadata.provenance = 'DN'
+    if (authorization.includes('-empty-')) {
+      source.chunks = []
+      source.globalInstructionStatus = 'TO_INSTRUCT'
+    }
+    declaration.files = [{id: 'file', filename: 'Historique.xlsx', validationReport: {version: '2.0.0', errors: [
+      {severity: 'warning', code: 'DUPLICATE', sheet: 'Janvier', cell: 'B6', row: 6, message: 'Date en double'}
+    ]}}]
+    if (!verifications.has(authorization)) {
+      verifications.set(authorization, {verificationStatus: 'A_CLARIFIER', verificationRevision: 1, verificationEvents: [
+        {id: 'initial', action: 'IMPORT', status: 'A_CLARIFIER', occurredAt: '2026-10-19T13:00:00Z', author: 'Agent synthétique', origin: 'DN'}
+      ]})
+    }
+    const verification = verifications.get(authorization)
+    declaration.verificationStatus = verification.verificationStatus
+    if (role !== 'DECLARANT') {
+      Object.assign(declaration, verification, {canVerify: !authorization.includes('-observer-')})
+    }
+    if (pathname === `/api/declarations/${nativeIds.declaration}/verification` && request.method === 'POST') {
+      if (!declaration.canVerify) {send(403, {message: 'Accès interdit'}); return true}
+      const {revision, note, action} = await new Response(request).json()
+      if (revision !== verification.verificationRevision) {send(409, {message: 'Vérification modifiée'}); return true}
+      const previousStatus = verification.verificationStatus
+      const status = {CLARIFY: 'A_CLARIFIER', VERIFY: 'VERIFIE', UNDO: 'A_CLARIFIER', NOTE: previousStatus}[action]
+      verification.verificationStatus = status
+      verification.verificationRevision++
+      verification.verificationEvents.unshift({id: String(revision), action, note, status, previousStatus,
+        occurredAt: '2026-10-20T14:00:00Z', author: 'Agent PE', origin: 'PE'})
+      return respond({success: true, data: verification})
+    }
+    if (pathname === '/api/sources/me' && searchParams.has('verificationStatuses') && !searchParams.get('verificationStatuses').split(',').includes(declaration.verificationStatus)) {
+      return respond({success: true, data: {items: [], pagination: {page: 1, pageSize: 25, total: 0}}})
+    }
+  }
+  if (authorization.includes('-reset-')) {
+    declaration.verificationStatus = 'NON_VERIFIE'
+    if (role !== 'DECLARANT') {
+      declaration.verificationEvents = [{id: 'reset', status: 'NON_VERIFIE', action: 'RESET', occurredAt: '2026-10-19T13:00:00Z'}]
+    }
+  }
   if (readingScenario) {
     source.chunks = [{...source.chunks[0], minDate: `${readingScenario.day}T00:00:00.000Z`, maxDate: `${readingScenario.day}T00:00:00.000Z`,
       metadata: {nativeTemporal: true, parameter: 'index', frequency: 'instant', unit: 'm³'}, _count: {chunkValues: 1}}]

@@ -18,6 +18,7 @@ import {
   getSourceReadingDateLabel,
   getTelemetrySourceTitle,
   isDeclarationTreatmentPending,
+  isEmptyDnDeclaration,
   isManualQuickDeclarationSource,
   isPointReconciliationRelevant,
   isTelemetrySource,
@@ -42,7 +43,7 @@ test('le rejeu générique est masqué pour les dossiers DN historiques', t => {
   t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata, canReplay: true}, 'ADMIN'), {canReplay: false})
   t.deepEqual(getDeclarationAdminCapabilities({declaration: {...declaration, importSourceId: 'reunion:DN:80149:12345'}}, 'ADMIN'), {canReplay: false})
   t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata: {provenance: 'PE', historicalAccepted: true}}, 'ADMIN'), {canReplay: true})
-  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata: {provenance: 'DN', historicalAccepted: false}}, 'ADMIN'), {canReplay: true})
+  t.deepEqual(getDeclarationAdminCapabilities({declaration, metadata: {provenance: 'DN', historicalAccepted: false}}, 'ADMIN'), {canReplay: false})
 })
 
 test('la période d’un lot télérelevé inclut la fenêtre du volume calculé qui précède le jour de remise', t => {
@@ -399,4 +400,18 @@ test('le retrait daté prend la priorité sur la source et empêche le rejeu ou 
   t.is(getDeclarationDisplayStatus(declaration, source), 'WITHDRAWN')
   t.false(isDeclarationTreatmentPending(declaration, source))
   t.false(getDeclarationAdminCapabilities(source, 'ADMIN').canReplay)
+})
+
+test('les dossiers DN vides n’appellent pas de rapprochement, les mesures paginées restent visibles', t => {
+  const declaration = {dataSourceType: 'SPREADSHEET', importSourceId: 'reunion:DN:80149:12345'}
+  const source = {type: 'DECLARATION', chunks: []}
+  t.true(isEmptyDnDeclaration(declaration, source))
+  t.false(isPointReconciliationRelevant(declaration, source))
+  t.false(isEmptyDnDeclaration(declaration, {...source, _count: {chunks: 1}}))
+  t.false(isEmptyDnDeclaration({}, source))
+  source.chunks.push({chunkValues: [], _count: {chunkValues: 5}})
+  t.false(isEmptyDnDeclaration(declaration, source))
+  t.true(isPointReconciliationRelevant(declaration, source))
+  source.chunks[0]._count.chunkValues = 0
+  t.true(isEmptyDnDeclaration(declaration, source))
 })

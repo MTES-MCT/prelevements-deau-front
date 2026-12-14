@@ -1,5 +1,7 @@
 import Link from 'next/link'
 
+import VerificationBadge from '@/components/declarations/verification-badge.js'
+
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
 import {getDeclarationTypeLabel} from '@/lib/declaration-types.js'
@@ -390,6 +392,7 @@ function getTypeSection({declaration, kind, presentation, source, status}) {
     label: presentation.label,
     reference: declarationCodeLabel,
     secondaryReference: null,
+    verificationStatus: declaration?.verificationStatus,
     statusHint: getStatusHint({kind, source, status})
   }
 }
@@ -564,11 +567,13 @@ const DeclarationBlock = ({
   label,
   reference,
   secondaryReference,
-  statusHint
+  statusHint,
+  verificationStatus
 }) => (
   <section className='min-w-0'>
     <div className='mb-1 flex flex-wrap items-center gap-1.5'>
       <KindChip className={chipClassName} iconClassName={iconClassName} label={label} />
+      <VerificationBadge status={verificationStatus} />
       {statusHint && (
         <span className={statusHint.variant === 'action'
           ? 'inline-flex items-center bg-[#ffe9e9] px-1.5 py-0.5 text-[0.68rem] font-bold leading-none text-[#ce0500]'
@@ -684,6 +689,7 @@ const DeclarationSummaryContent = ({
           reference={sections[0].reference}
           secondaryReference={sections[0].secondaryReference}
           statusHint={sections[0].statusHint}
+          verificationStatus={sections[0].verificationStatus}
         />
 
         <TextBlock
