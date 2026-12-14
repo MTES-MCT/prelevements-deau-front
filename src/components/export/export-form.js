@@ -1,7 +1,7 @@
 'use client'
 
 import {
-  useCallback, useEffect, useMemo, useState, useSyncExternalStore
+  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 } from 'react'
 
 import Alert from '@codegouvfr/react-dsfr/Alert'
@@ -30,6 +30,8 @@ import {
 } from '@/server/actions/exports.js'
 
 const REFRESH_INTERVAL_MS = 4000
+const SUBMITTING_ID = 'submitting'
+const isRunningExport = item => ['PENDING', 'PROCESSING'].includes(item.status)
 const subscribeToHydration = () => () => {}
 const getClientSnapshot = () => true
 const getServerSnapshot = () => false
@@ -212,7 +214,8 @@ function formatDateTime(value) {
 
 function formatDateRange(filters = {}) {
   if (filters.kind === 'agence-eau') {
-    return `Campagne ${filters.year} · ${agencyCampaignPeriod(filters.year)}`
+    const scope = filters.onlyWithAgencyPointId ? ' · Points avec identifiant Agence de l’eau uniquement' : ''
+    return `Campagne ${filters.year} · ${agencyCampaignPeriod(filters.year)}${scope}`
   }
 
   if (!filters.startDate && !filters.endDate) {
@@ -329,7 +332,8 @@ const ExportGenerationFeedback = ({
     return null
   }
 
-  const runningCount = items.filter(item => ['PENDING', 'PROCESSING'].includes(item.status)).length
+  const runningCount = items.filter(isRunningExport).length
+  const sending = items.some(item => item.status === 'SUBMITTING')
 
   return (
     <aside
@@ -341,11 +345,13 @@ const ExportGenerationFeedback = ({
       <div className='flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-3'>
         <div>
           <p className='fr-mb-0 font-semibold text-gray-900'>Suivi des exports</p>
-          <p className='fr-text--xs fr-mb-0 text-gray-600'>
-            {runningCount > 0
-              ? `${runningCount} fichier${runningCount > 1 ? 's' : ''} en préparation`
-              : 'Tous les traitements sont terminés'}
-          </p>
+          {!sending && (
+            <p className='fr-text--xs fr-mb-0 text-gray-600'>
+              {runningCount > 0
+                ? `${runningCount} fichier${runningCount > 1 ? 's' : ''} en préparation`
+                : 'Tous les traitements sont terminés'}
+            </p>
+          )}
         </div>
 
         <button
@@ -358,13 +364,17 @@ const ExportGenerationFeedback = ({
 
       <div className='max-h-[min(60vh,28rem)] overflow-y-auto'>
         {items.map(item => {
-          const isRunning = ['PENDING', 'PROCESSING'].includes(item.status)
+          const isRunning = isRunningExport(item)
+          const isSending = item.status === 'SUBMITTING'
           const isCompleted = item.status === 'COMPLETED'
           let title = 'Échec de la génération'
           let description = item.errorMessage || 'Le fichier n’a pas pu être généré.'
           let iconClassName = 'fr-icon-error-warning-line text-[#ce0500]'
 
-          if (isRunning) {
+          if (isSending) {
+            title = 'Envoi de la demande…'
+            description = null
+          } else if (isRunning) {
             title = item.status === 'PENDING' ? 'Export en attente' : 'Génération en cours'
             description = 'Le fichier est en cours de préparation.'
           } else if (isCompleted) {
@@ -375,7 +385,7 @@ const ExportGenerationFeedback = ({
 
           return (
             <div key={item.id} className='flex items-start gap-3 border-b border-gray-100 px-4 py-3 last:border-b-0'>
-              {isRunning ? (
+              {isRunning || isSending ? (
                 <span
                   className='mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#000091] border-t-transparent'
                   aria-hidden='true'
@@ -389,7 +399,7 @@ const ExportGenerationFeedback = ({
 
               <div className='min-w-0 flex-1'>
                 <p className='fr-text--sm fr-mb-0 font-semibold text-gray-900'>{title}</p>
-                <p className='fr-text--xs fr-mb-0 text-gray-700'>{description}</p>
+                {description && <p className='fr-text--xs fr-mb-0 text-gray-700'>{description}</p>}
                 <p className='fr-text--xs fr-mb-0 text-gray-600'>{formatDateRange(item.filters)}</p>
 
                 {isCompleted && (
@@ -513,20 +523,22 @@ function ExportTypePanel({value, selected, hasTabs, children}) {
 }
 
 const ExportForm = ({
-  options: availableOptions,
-  optionsError,
+  optionsPromise,
+  historyPromise,
   canExportAgency,
-  canExportVolumes,
-  initialHistoryError,
-  initialExports = []
+  canExportVolumes
 }) => {
+  const [optionsResult, setOptionsResult] = useState(null)
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+  const availableOptions = optionsResult?.success ? optionsResult.data : null
   const options = availableOptions ?? {}
   const agency = canExportAgency ? options.agency : null
   const hasTabs = canExportVolumes && Boolean(agency)
   const searchParams = useSearchParams()
   const kind = !canExportVolumes || (agency && searchParams.get('type') === 'agence-eau') ? 'agence-eau' : 'volumes'
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
-  const [exports, setExports] = useState(initialExports)
+  const [exports, setExports] = useState([])
   const [selectedUsageIds, setSelectedUsageIds] = useState([])
   const [selectedZoneIds, setSelectedZoneIds] = useState([])
   const [selectedSandreZoneIds, setSelectedSandreZoneIds] = useState([])
@@ -535,14 +547,42 @@ const ExportForm = ({
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [error, setError] = useState(null)
-  const [historyError, setHistoryError] = useState(initialHistoryError ?? null)
-  const [submitting, setSubmitting] = useState(false)
+  const [historyError, setHistoryError] = useState(null)
+  const [submission, setSubmission] = useState(null)
+  const submitting = Boolean(submission)
+  const submitLock = useRef(false)
+  const historyVersion = useRef(0)
   const [downloadingId, setDownloadingId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
-  const [feedbackExportIds, setFeedbackExportIds] = useState(() =>
-    initialExports
-      .filter(item => ['PENDING', 'PROCESSING'].includes(item.status))
-      .map(item => item.id))
+  const [feedbackExportIds, setFeedbackExportIds] = useState([])
+
+  // Both reads start on the server after authorization. Neither blocks the other.
+  useEffect(() => {
+    let active = true
+    const reject = error => {
+      if (active) setLoadError(error)
+    }
+
+    optionsPromise.then(result => {
+      if (active) setOptionsResult(result)
+    }, reject)
+    historyPromise.then(result => {
+      if (!active || historyVersion.current !== 0) return
+      setHistoryLoading(false)
+      if (!result.success) {
+        setHistoryError(result.error || 'Impossible de charger l’historique des exports.')
+        return
+      }
+
+      // An export can be created before the initial history response arrives.
+      const items = result.data?.items ?? []
+      setExports(current => [...current, ...items.filter(item => !current.some(row => row.id === item.id))])
+      setFeedbackExportIds(ids => [...new Set([...ids, ...items.filter(isRunningExport).map(item => item.id)])])
+    }, reject)
+    return () => {
+      active = false
+    }
+  }, [historyPromise, optionsPromise])
 
   const todayDate = useMemo(() => formatDateInput(new Date()), [])
   const periodPresets = useMemo(() => buildPeriodPresets(new Date()), [])
@@ -564,13 +604,16 @@ const ExportForm = ({
     sandreZone: buildOptionLabelMap(sandreZoneOptions),
     waterBodyType: buildOptionLabelMap(waterBodyTypeOptions)
   }), [options.usages, sandreZoneOptions, zoneOptions, agencyZoneOptions, waterBodyTypeOptions])
-  const hasRunningExport = exports.some(item => ['PENDING', 'PROCESSING'].includes(item.status))
+  const hasRunningExport = exports.some(isRunningExport)
   const feedbackExports = feedbackExportIds
-    .map(exportId => exports.find(item => item.id === exportId))
+    .map(exportId => exportId === SUBMITTING_ID ? submission : exports.find(item => item.id === exportId))
     .filter(Boolean)
 
   const refreshExports = useCallback(async () => {
-    const result = await listDataExportsAction()
+    const version = ++historyVersion.current
+    const result = await listDataExportsAction().catch(() => ({success: false}))
+    if (version !== historyVersion.current) return
+    setHistoryLoading(false)
     if (result.success) {
       setExports(result.data?.items ?? [])
       setHistoryError(null)
@@ -580,16 +623,21 @@ const ExportForm = ({
   }, [])
 
   useEffect(() => {
-    if (!hasRunningExport) {
+    if (!hasRunningExport || submitting) {
       return undefined
     }
 
-    const interval = setInterval(() => {
-      refreshExports()
-    }, REFRESH_INTERVAL_MS)
-
-    return () => clearInterval(interval)
-  }, [hasRunningExport, refreshExports])
+    let active = true
+    const poll = async () => {
+      await refreshExports()
+      if (active) timer = setTimeout(poll, REFRESH_INTERVAL_MS)
+    }
+    let timer = setTimeout(poll, REFRESH_INTERVAL_MS)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [hasRunningExport, refreshExports, submitting])
 
   const applyPeriodPreset = preset => {
     setStartDate(preset.startDate)
@@ -628,25 +676,29 @@ const ExportForm = ({
   }
 
   const submitExport = async filters => {
+    if (submitLock.current) return
+    submitLock.current = true
     setError(null)
-    setSubmitting(true)
+    setSubmission({id: SUBMITTING_ID, status: 'SUBMITTING', filters})
+    setFeedbackExportIds(ids => [SUBMITTING_ID, ...ids])
     try {
       const result = await createDataExportAction(filters)
-      if (result.success) {
-        setFeedbackExportIds(currentIds => [
-          result.data.id,
-          ...currentIds.filter(exportId => exportId !== result.data.id)
-        ])
+      if (result.success && result.data?.id) {
+        if (historyVersion.current > 0) historyVersion.current++
+        setFeedbackExportIds(ids => ids.map(id => id === SUBMITTING_ID ? result.data.id : id))
         setExports(currentExports => [
           result.data,
           ...currentExports.filter(item => item.id !== result.data.id)
         ])
-        await refreshExports()
       } else {
         setError(result.error || 'Impossible de créer l’export.')
       }
+    } catch {
+      setError('Impossible de confirmer la demande. Vérifiez l’historique avant de réessayer.')
     } finally {
-      setSubmitting(false)
+      submitLock.current = false
+      setSubmission(null)
+      setFeedbackExportIds(ids => ids.filter(id => id !== SUBMITTING_ID))
     }
   }
 
@@ -691,6 +743,7 @@ const ExportForm = ({
       const result = await deleteDataExportAction(item.id)
 
       if (result.success) {
+        if (historyVersion.current > 0) historyVersion.current++
         setExports(currentExports => currentExports.filter(exportItem => exportItem.id !== item.id))
         setFeedbackExportIds(currentIds => currentIds.filter(exportId => exportId !== item.id))
       } else {
@@ -702,6 +755,7 @@ const ExportForm = ({
     }
   }
 
+  if (loadError) throw loadError
   return (
     <div className='flex flex-col gap-8'>
       <section className='border border-gray-200 bg-white p-4 md:p-5'>
@@ -732,8 +786,9 @@ const ExportForm = ({
             ))}
           </Tabs>
         )}
-        {(!availableOptions || (!canExportVolumes && !agency)) && (
-          <Alert small severity='error' description={optionsError || 'Les paramètres de cet export sont indisponibles.'} />
+        {!optionsResult && <p className='fr-mb-0' role='status'>Chargement des paramètres d’export…</p>}
+        {optionsResult && (!availableOptions || (!canExportVolumes && !agency)) && (
+          <Alert small severity='error' description={optionsResult.error || 'Les paramètres de cet export sont indisponibles.'} />
         )}
         {agency && (
           <ExportTypePanel value='agence-eau' selected={kind} hasTabs={hasTabs}>
@@ -879,7 +934,8 @@ const ExportForm = ({
           />
         )}
 
-        {exports.length === 0 ? (
+        {historyLoading && <p className='fr-mb-0' role='status'>Chargement de l’historique…</p>}
+        {exports.length === 0 && !historyLoading && !historyError && (
           <div className='border border-gray-200 bg-white p-5 md:p-6'>
             <Alert
               small
@@ -887,7 +943,8 @@ const ExportForm = ({
               description='Aucun export demandé pour le moment.'
             />
           </div>
-        ) : (
+        )}
+        {exports.length > 0 && (
           <div className='flex flex-col gap-3'>
             {exports.map(item => (
               <ExportHistoryItem

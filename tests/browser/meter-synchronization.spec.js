@@ -288,6 +288,72 @@ for (const role of ['ADMIN', 'INSTRUCTOR']) {
   })
 }
 
+const agencyPointFilter = 'Uniquement les points disposant d’un identifiant Agence de l’eau'
+
+test('export annuel Agence, suivi immédiat et demande unique pendant le chargement de l’historique', async ({page, context}) => {
+  const token = await authenticate(context, 'INSTRUCTOR', {annualAccess: 'only-deferred'})
+  await page.goto(`${frontUrl}/exports`, {waitUntil: 'commit'})
+  const checkbox = page.getByRole('checkbox', {name: agencyPointFilter})
+  await expect(checkbox).toBeEnabled()
+  await expect(checkbox).not.toBeChecked()
+  await expect(page.getByText('Chargement de l’historique…')).toBeVisible()
+  await checkbox.press('Space')
+  await expect(checkbox).toBeChecked()
+  const gate = Promise.withResolvers()
+  let submissions = 0
+  await page.route('**/exports', async route => {
+    if (route.request().method() === 'POST' && route.request().postData()?.includes('onlyWithAgencyPointId')) {
+      submissions++
+      await gate.promise
+    }
+
+    await route.continue()
+  })
+
+  const tracking = page.locator('aside', {hasText: 'Suivi des exports'})
+  const scope = 'Points avec identifiant Agence de l’eau uniquement'
+  try {
+    await page.locator('form').evaluate(form => {
+      form.requestSubmit()
+      form.requestSubmit()
+    })
+    await expect(tracking).toContainText('Envoi de la demande…')
+    await expect(tracking).toContainText(scope)
+    await expect(checkbox).toBeDisabled()
+    await expect.poll(() => submissions).toBe(1)
+  } finally {
+    gate.resolve()
+  }
+
+  await expect(tracking).toContainText('Export en attente')
+  await expect(tracking.getByRole('button', {name: 'Télécharger'})).toHaveCount(0)
+  await expect(page.getByText('Chargement de l’historique…')).toHaveCount(0)
+  await expect(tracking).toContainText('Export prêt', {timeout: 12_000})
+  await expect(page.getByRole('heading', {name: 'export-synthetique.xlsx'})).toHaveCount(1)
+  await expect(page.getByText(scope, {exact: false})).toHaveCount(2)
+  const response = await context.request.get('http://127.0.0.1:3431/api/exports', {headers: {authorization: `Bearer ${token}`}})
+  const {items} = await response.json()
+  expect(items).toHaveLength(1)
+  expect(items[0].filters).toEqual({kind: 'agence-eau', year: 2026, zoneIds: [], onlyWithAgencyPointId: true})
+})
+
+test('export annuel Agence, une erreur retire le suivi provisoire et permet de réessayer', async ({page, context}) => {
+  await authenticate(context, 'INSTRUCTOR', {annualAccess: 'only-invalid'})
+  await page.goto(`${frontUrl}/exports`)
+  const checkbox = page.getByRole('checkbox', {name: agencyPointFilter})
+  const create = page.getByRole('button', {name: 'Créer l’export'})
+  await checkbox.press('Space')
+  await create.click()
+  await expect(page.getByText('Aucun point avec identifiant Agence pour cette campagne.')).toBeVisible()
+  await expect(page.getByText('Suivi des exports')).toHaveCount(0)
+  await expect(checkbox).toBeEnabled()
+  await expect(checkbox).toBeChecked()
+  await checkbox.press('Space')
+  await create.click()
+  await expect(page.getByRole('heading', {name: 'export-synthetique.xlsx'})).toBeVisible()
+  await expect(page.getByText('Aucun point avec identifiant Agence pour cette campagne.')).toHaveCount(0)
+})
+
 for (const annualAccess of ['only', 'both']) {
   test(`export annuel Agence, habilitation ${annualAccess}`, async ({page, context}) => {
     const apiToken = await authenticate(context, 'INSTRUCTOR', {annualAccess})
@@ -346,6 +412,8 @@ for (const annualAccess of ['only', 'both']) {
       await expect(volumesTab).toBeFocused()
       await expect(startDate).toHaveValue('2026-09-02')
       await agencyTab.click()
+      await expect(agencyTab).toHaveAttribute('aria-selected', 'true')
+      await expect(year).toBeVisible()
       await expect(year).toHaveValue('2027')
     }
     const zones = page.getByRole('button', {name: 'Zones', exact: true})

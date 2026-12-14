@@ -37,15 +37,6 @@ const Page = async () => {
   const canExportVolumes = isAgent && hasAnyZonePermission(user, 'export.volumes')
   const canExportAgency = isAgent && hasAnyZonePermission(user, 'export.agence-eau')
   const canExport = canExportVolumes || canExportAgency
-  const [optionsResult, exportsResult] = canExport
-    ? await Promise.all([
-      getDataExportOptionsAction(),
-      listDataExportsAction()
-    ])
-    : [
-      null,
-      null
-    ]
 
   return (
     <>
@@ -62,12 +53,11 @@ const Page = async () => {
 
           {canExport ? (
             <ExportForm
-              options={optionsResult?.success ? optionsResult.data : null}
+              key={user.user?.id}
+              optionsPromise={getDataExportOptionsAction()}
+              historyPromise={listDataExportsAction()}
               canExportVolumes={canExportVolumes}
               canExportAgency={canExportAgency}
-              optionsError={optionsResult?.error}
-              initialHistoryError={exportsResult?.error}
-              initialExports={exportsResult?.success ? exportsResult.data?.items ?? [] : []}
             />
           ) : (
             <NoExportAccess />

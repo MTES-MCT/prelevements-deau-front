@@ -33,6 +33,7 @@ const meterRequests = new Map()
 const refreshedMeters = new Set()
 const readingRequests = new Map()
 const syntheticExports = new Map()
+const pendingExportHistories = new Map()
 // Dedicated months isolate the stale-snapshot scenario across browser engines.
 const staleStatsMonths = new Set(['2026-01', '2026-02', '2026-03'])
 const staleStatsRequests = new Map()
@@ -197,18 +198,35 @@ const api = createServer(async (request, response) => {
   }
 
   if (meterRole && pathname === '/api/exports') {
-    const items = syntheticExports.get(request.headers.authorization) ?? []
+    const token = request.headers.authorization
+    const items = syntheticExports.get(token) ?? []
     if (request.method === 'POST') {
       const parts = []
       for await (const part of request) parts.push(part)
       const filters = JSON.parse(Buffer.concat(parts).toString())
       if (filters.kind === 'agence-eau' ? !annualExport : !standardExport) return send(403, {message: 'Droits insuffisants'})
       if (filters.includeMeterReadings && meterRole !== 'ADMIN') return send(403, {message: 'Droits insuffisants'})
+      if (token.includes('-annual-only-invalid-') && filters.onlyWithAgencyPointId) {
+        return send(400, {message: 'Aucun point avec identifiant Agence pour cette campagne.'})
+      }
       const item = {id: `synthetic-export-${items.length}`, status: 'COMPLETED', rowCount: 2, fileName: 'export-synthetique.xlsx', createdAt: new Date().toISOString(), filters}
-      syntheticExports.set(request.headers.authorization, [item, ...items])
-      return send(201, item)
+      syntheticExports.set(token, [item, ...items])
+      pendingExportHistories.get(token)?.()
+      if (token.includes('-annual-only-deferred-')) {
+        return send(202, {...item, status: 'PENDING', fileName: null, rowCount: null})
+      }
+
+      return send(202, item)
     }
 
+    // Keep an old snapshot outstanding until the first creation.
+    if (token.includes('-annual-only-deferred-') && !items.length) {
+      await new Promise(resolve => {
+        pendingExportHistories.set(token, resolve)
+        response.once('close', resolve)
+      })
+      pendingExportHistories.delete(token)
+    }
     return send(200, {items})
   }
 

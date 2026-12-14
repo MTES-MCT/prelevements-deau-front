@@ -4,6 +4,7 @@ import {useState} from 'react'
 
 import Alert from '@codegouvfr/react-dsfr/Alert'
 import Button from '@codegouvfr/react-dsfr/Button'
+import Checkbox from '@codegouvfr/react-dsfr/Checkbox'
 import Select from '@codegouvfr/react-dsfr/Select'
 
 import ExportFormHeader from '@/components/export/export-form-header.js'
@@ -12,6 +13,7 @@ import {agencyCampaignPeriod, getAgencyCampaignSelection} from '@/lib/data-expor
 
 const AgencyExportForm = ({agency, zoneOptions, hydrated, submitting, onSubmit}) => {
   const [preferredYear, setPreferredYear] = useState(agency.defaultYear)
+  const [onlyWithAgencyPointId, setOnlyWithAgencyPointId] = useState(false)
   const [zoneIds, setZoneIds] = useState([])
   const {years, year} = getAgencyCampaignSelection(agency, zoneIds, preferredYear)
   const available = Boolean(year && agency.zones.length > 0)
@@ -26,7 +28,9 @@ const AgencyExportForm = ({agency, zoneOptions, hydrated, submitting, onSubmit})
       className='flex flex-col gap-4'
       onSubmit={event => {
         event.preventDefault()
-        if (available) onSubmit({kind: 'agence-eau', year, zoneIds})
+        if (available && hydrated && !submitting) {
+          onSubmit({kind: 'agence-eau', year, zoneIds, ...(onlyWithAgencyPointId && {onlyWithAgencyPointId})})
+        }
       }}
     >
       <ExportFormHeader kind='agence-eau' title='Export annuel Agence de l’eau'>
@@ -57,6 +61,16 @@ const AgencyExportForm = ({agency, zoneOptions, hydrated, submitting, onSubmit})
             Période {agencyCampaignPeriod(year)}.
             {year === agency.currentYear && ' Cette campagne est en cours. Les index de clôture et les volumes annuels peuvent être incomplets.'}
           </p>
+          <Checkbox
+            options={[{
+              label: 'Uniquement les points disposant d’un identifiant Agence de l’eau',
+              nativeInputProps: {
+                checked: onlyWithAgencyPointId,
+                disabled: !hydrated || submitting,
+                onChange: event => setOnlyWithAgencyPointId(event.target.checked)
+              }
+            }]}
+          />
           <div>
             <Button type='submit' disabled={!hydrated || submitting}>{submitting ? 'Demande en cours…' : 'Créer l’export'}</Button>
           </div>
