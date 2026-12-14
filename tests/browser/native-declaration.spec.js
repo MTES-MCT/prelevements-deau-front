@@ -165,7 +165,12 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     await expect(page.getByText('Points à associer', {exact: true})).toHaveCount(0)
     await expect(page.getByRole('button', {name: 'Vérifier la déclaration'})).toHaveCount(0)
     await expect(page.getByText('Ajouter une note interne')).toHaveCount(0)
+    await expect(page.getByText('152 erreurs', {exact: true})).toBeVisible()
+    await expect(page.getByText('18 avertissements', {exact: true})).toBeVisible()
     await page.getByText('Voir le détail', {exact: true}).click()
+    await expect(page.getByText(/152 occurrences · Seule la première est détaillée/)).toBeVisible()
+    await expect(page.getByText(/première indiquée/)).toHaveCount(0)
+    await expect(page.getByText('Cellule B7', {exact: true})).toBeVisible()
     await expect(page.getByText('Cellule B6', {exact: true})).toBeVisible()
     if (role === 'DECLARANT') {
       await expect(page.getByText(/Agent synthétique/)).toHaveCount(0)

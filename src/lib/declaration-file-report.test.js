@@ -39,6 +39,23 @@ test('les anomalies sont regroupées par feuille et règle, erreurs en premier e
   t.is(getFileIssueLocation(errors[0]), 'Ligne 10 · Colonne E')
 })
 
+test('les rapports historiques comptent les occurrences et distinguent la première cellule du total', t => {
+  const issues = [
+    {code: 'DATE', severity: 'error', count: 152, cell: 'B6', row: 6, message: 'Date invalide. (152 occurrences, première indiquée)'},
+    {code: 'DUPLICATE', severity: 'warning', count: 18, message: 'Doublon'},
+    {code: 'MISSING', severity: 'warning', count: 1, message: 'Valeur absente'}
+  ]
+  const report = groupFileIssues(issues, {historical: true})
+  t.is(report.errorCount, 152)
+  t.is(report.warningCount, 19)
+  t.is(report.groups[0].occurrences, 152)
+  t.is(report.groups[0].issues.length, 1)
+  t.is(report.groups[0].message, 'Date invalide.')
+  t.is(getFileIssueLocation(report.groups[0].issues[0]), 'Cellule B6')
+  t.is(groupFileIssues(issues).errorCount, 1)
+  t.is(groupFileIssues(issues).warningCount, 2)
+})
+
 test('les événements conservent la date de décision et le statut restauré', t => {
   t.is(verificationEventLabel({action: 'UNDO', status: 'A_CLARIFIER'}), 'Vérification annulée · À clarifier')
   t.is(verificationEventLabel({action: 'RESET', status: 'NON_VERIFIE'}), 'Vérification à refaire après correction des mesures')

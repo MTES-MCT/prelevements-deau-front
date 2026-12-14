@@ -19,22 +19,31 @@ export function getFileSelectionResult(reports) {
   return reports.some(report => report.errors.length) ? 'warning' : 'success'
 }
 
-export function groupFileIssues(errors) {
+export function groupFileIssues(errors, {historical = false} = {}) {
   const groups = new Map()
+  let errorCount = 0
   let warningCount = 0
   for (const issue of errors) {
     const warning = issue.severity === 'warning'
-    if (warning) warningCount++
+    // Historical files can carry just one location per rule and sheet.
+    const count = historical && Number.isSafeInteger(issue.count) && issue.count > 1 ? issue.count : 1
+    if (warning) warningCount += count
+    else errorCount += count
+    const suffix = ` (${count} occurrences, première indiquée)`
+    const entry = count > 1 && issue.message?.endsWith(suffix)
+      ? {...issue, message: issue.message.slice(0, -suffix.length)}
+      : issue
     const key = JSON.stringify([warning, issue.code || issue.message, issue.sheet])
     if (!groups.has(key)) {
-      groups.set(key, {key, warning, sheet: issue.sheet, message: issue.message, rows: new Set(), issues: []})
+      groups.set(key, {key, warning, sheet: issue.sheet, message: entry.message, rows: new Set(), issues: [], occurrences: 0})
     }
     const group = groups.get(key)
+    group.occurrences += count
     if (issue.row != null) group.rows.add(issue.row)
-    group.issues.push(issue)
+    group.issues.push(entry)
   }
   return {
-    errorCount: errors.length - warningCount,
+    errorCount,
     warningCount,
     groups: [...groups.values()].sort((left, right) => Number(left.warning) - Number(right.warning))
   }

@@ -12,7 +12,10 @@ function IssueGroup({group}) {
   const count = group.issues.length
   const lines = group.rows.size
   const entries = group.issues.slice(offset, offset + PAGE_SIZE)
-  const summary = [group.sheet, lines > 0 && `${lines} ligne${lines > 1 ? 's' : ''}`].filter(Boolean).join(' · ')
+  const quantity = group.occurrences > count
+    ? `${group.occurrences} occurrences · Seule la première est détaillée`
+    : lines > 0 && `${lines} ligne${lines > 1 ? 's' : ''}`
+  const summary = [group.sheet, quantity].filter(Boolean).join(' · ')
 
   return (
     <li className='fr-text--sm fr-mb-1w break-words'>
@@ -41,7 +44,7 @@ function IssueGroup({group}) {
 export default function FileReport({report}) {
   const hydrated = useHydrated()
   const [expanded, setExpanded] = useState(false)
-  const result = useMemo(() => Array.isArray(report?.errors) ? groupFileIssues(report.errors) : null, [report])
+  const result = useMemo(() => Array.isArray(report?.errors) ? groupFileIssues(report.errors, report) : null, [report])
   if (!result) return null
   const {errorCount, warningCount, groups} = result
   return (

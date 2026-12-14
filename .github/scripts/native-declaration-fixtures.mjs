@@ -34,8 +34,9 @@ export async function handleNativeDeclarationFixture(request, send) {
       source.chunks = []
       source.globalInstructionStatus = 'TO_INSTRUCT'
     }
-    declaration.files = [{id: 'file', filename: 'Historique.xlsx', validationReport: {version: '2.0.0', errors: [
-      {severity: 'warning', code: 'DUPLICATE', sheet: 'Janvier', cell: 'B6', row: 6, message: 'Date en double'}
+    declaration.files = [{id: 'file', filename: 'Historique.xlsx', validationReport: {version: '2.0.0', historical: true, total: 170, errors: [
+      {severity: 'warning', code: 'DUPLICATE', sheet: 'Janvier', cell: 'B6', row: 6, count: 18, message: 'Date en double (18 occurrences, première indiquée)'},
+      {severity: 'error', code: 'DATE', sheet: 'Mars', cell: 'B7', row: 7, count: 152, message: 'Date invalide (152 occurrences, première indiquée)'}
     ]}}]
     if (!verifications.has(authorization)) {
       verifications.set(authorization, {verificationStatus: 'A_CLARIFIER', verificationRevision: 1, verificationEvents: [
