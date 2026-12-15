@@ -9,14 +9,36 @@ import ExploitationsList from '@/components/exploitations/exploitations-list.js'
 import CollectorManagementUnavailable from '@/components/collectors/management-unavailable.js'
 import PointIdentification from '@/components/points-prelevement/point-identification.js'
 import PointLocalisation from '@/components/points-prelevement/point-localisation.js'
-import SeriesOptionsLoader from '@/components/points-prelevement/series-options-loader.js'
+import SeriesExplorer from '@/components/points-prelevement/series-explorer.js'
 import ResourceDeleteAction from '@/components/ui/resource-delete-action.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
 import {getMissingPointsReturnURL, getNewExploitationURL, getPointPrelevementURL} from '@/lib/urls.js'
 import {getPointPrelevementAction, getExploitationsByPointIdAction} from '@/server/actions/points-prelevement.js'
+import {getAggregatedSeriesOptionsAction} from '@/server/actions/series.js'
 import {getCurrentSessionInfo} from '@/server/actions/user.js'
 import {getMyCollectorPointManagementAction} from '@/server/actions/collector-points.js'
 import {getPointPrelevementLabel} from '@/utils/point-prelevement.js'
+
+const PointCollectorManagement = async () => (
+  <CollectorManagementUnavailable result={await getMyCollectorPointManagementAction()} />
+)
+
+const PointSeries = async ({seriesPromise, pointIds}) => {
+  const result = await seriesPromise
+  if (!result.success) {
+    return (
+      <Alert
+        severity='error'
+        title='Graphiques indisponibles'
+        description={result.code === 403
+          ? 'Vous n’avez pas accès aux mesures de ce point.'
+          : 'Impossible de charger les mesures de ce point. Rechargez la page pour réessayer.'}
+      />
+    )
+  }
+
+  return <SeriesExplorer pointIds={pointIds} seriesOptions={result.data} />
+}
 
 const PointExploitations = async ({exploitationsPromise, pointId, canCreate}) => {
   const result = await exploitationsPromise
@@ -79,9 +101,10 @@ const Page = async ({params, searchParams}) => {
   const can = permission => role === 'ADMIN'
     || (role === 'INSTRUCTOR' && permissions.has(permission))
   const isDeclarantViewer = role === 'DECLARANT'
-  const collectorManagement = userResult?.data?.declarantRole === 'COLLECTEUR'
-    ? await getMyCollectorPointManagementAction() : null
-
+  const pointIds = [pointPrelevement.id]
+  const seriesPromise = (isDeclarantViewer || can('pp.volumes.read'))
+    ? getAggregatedSeriesOptionsAction({pointIds}, {forbiddenOnAccessDenied: false})
+    : null
   const exploitationsPromise = (isDeclarantViewer || can('exploitation.list'))
     ? getExploitationsByPointIdAction(pointPrelevement.id)
     : null
@@ -103,11 +126,15 @@ const Page = async ({params, searchParams}) => {
         <PointLocalisation
           pointPrelevement={pointPrelevement}
         />
-        <CollectorManagementUnavailable result={collectorManagement} />
-        {(isDeclarantViewer || can('pp.volumes.read')) && (
-          <SeriesOptionsLoader
-            pointIds={[pointPrelevement.id]}
-          />
+        {userResult?.data?.declarantRole === 'COLLECTEUR' && (
+          <Suspense fallback={null}>
+            <PointCollectorManagement />
+          </Suspense>
+        )}
+        {seriesPromise && (
+          <Suspense fallback={<div className='flex min-h-[240px] items-center justify-center bg-gray-100' role='status'>Chargement des séries…</div>}>
+            <PointSeries seriesPromise={seriesPromise} pointIds={pointIds} />
+          </Suspense>
         )}
         {exploitationsPromise && (
           <Suspense fallback={<p role='status'>Chargement des exploitations…</p>}>

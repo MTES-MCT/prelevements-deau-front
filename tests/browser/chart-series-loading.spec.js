@@ -42,6 +42,39 @@ function getChartModulePath() {
   return `/_next/${chartFiles[0]}`
 }
 
+test('la fiche du point charge les séries avant hydratation et les réutilise sans doublon', async ({page, context}) => {
+  const apiToken = await authenticate(context)
+  const scripts = Promise.withResolvers()
+  await page.route('**/*', async route => {
+    const request = route.request()
+    if (![frontUrl, 'http://127.0.0.1:3417'].includes(new URL(request.url()).origin)) return route.abort()
+    if (request.resourceType() === 'script') await scripts.promise
+    return route.continue()
+  })
+  await controlFixture(context, apiToken, {holdMetric: 'débit'})
+  try {
+    await page.goto(`${frontUrl}/points-prelevement/${chartSeriesIds.point}`, {waitUntil: 'commit'})
+    await expect.poll(async () => aggregates(await getRequests(context, apiToken)).length).toBe(2)
+    const requests = await getRequests(context, apiToken)
+    expect(requests.filter(request => request.path.endsWith('/options')).map(request => request.query))
+      .toEqual([{pointIds: chartSeriesIds.point, view: 'chart', detail: 'summary'}])
+    for (const {query} of aggregates(requests)) {
+      expect(query).toMatchObject({pointIds: chartSeriesIds.point, startDate: '2020-01-01', endDate: '2026-09-01', aggregationFrequency: '1 week'})
+    }
+    scripts.resolve()
+    await expect(page.getByLabel('Totaux sur la période affichée')).toContainText(/300\s*m³/, {timeout: 15_000})
+    await expect(page.getByRole('status').filter({hasText: /Chargement : Débit/})).toBeVisible()
+  } finally {
+    scripts.resolve()
+    await controlFixture(context, apiToken, {releaseMetric: 'débit'})
+  }
+  await expect(page.getByRole('status').filter({hasText: /Chargement : Débit/})).toHaveCount(0)
+  await expect(page.getByRole('figure', {name: 'Graphique séries temporelles'})).toBeVisible()
+  const requests = await getRequests(context, apiToken)
+  expect(requests.filter(request => request.path.endsWith('/options'))).toHaveLength(1)
+  expect(aggregates(requests)).toHaveLength(2)
+})
+
 test('les dates ISO de l’exploitation chargent le graphique avec des bornes API sans heure', async ({page, context}) => {
   const apiToken = await authenticate(context)
   const errors = []
