@@ -50,6 +50,7 @@ const getServerSnapshot = () => false
 
 const POINTS_CONTACT_EMAIL = 'contact@partageonsleau.beta.gouv.fr'
 const POINTS_CONTACT_SUBJECT_SUFFIX = 'Modification sur mes points de prélèvements'
+const QUICK_ALERT_CLASSES = {title: 'text-base!', description: 'fr-text--sm'}
 const ENTRY_GRID_COLUMNS_CLASS_NAME = 'md:grid-cols-[minmax(190px,1fr)_96px_minmax(170px,220px)]'
 const CORRECTION_GRID_COLUMNS_CLASS_NAME = 'md:grid-cols-[minmax(148px,1fr)_minmax(96px,112px)_minmax(116px,170px)_5.25rem]'
 const MEASURE_BADGE_CLASSES = {
@@ -858,9 +859,11 @@ const QuickDeclarationEntryRow = ({
         {meter && <p className='fr-text--xs fr-mb-0 mt-1'>Compteur {meter}</p>}
         {showInitial && (
           <p className='fr-hint-text fr-mb-0 mt-1 text-[0.72rem] leading-tight'>
-            {correction.originalType === 'INDEX'
-              ? `Saisie initiale du ${formatQuickDate(original.readingDate)} – Index (m³) : ${formatNumberInput(original.value)}`
-              : `Saisie initiale du ${formatQuickDate(original.periodStartDate)} au ${formatQuickDate(original.periodEndDate)} – Volume : ${formatNumberInput(original.value)} m³`}
+            {correction.originalType === 'INDEX' ? (
+              <>Saisie initiale du {formatQuickDate(original.readingDate)} – <span className='inline-block'>Index (m³) : {formatNumberInput(original.value)}</span></>
+            ) : (
+              <>Saisie initiale du {formatQuickDate(original.periodStartDate)} au {formatQuickDate(original.periodEndDate)} – <span className='inline-block'>Volume : {formatNumberInput(original.value)} m³</span></>
+            )}
           </p>
         )}
         {lastReadingLabel && (
@@ -1111,7 +1114,7 @@ const QuickDeclarationEntriesPanel = ({
       )}
 
       {hasAnyValue && validationErrors.length > 0 && (
-        <Alert small className='fr-mt-2w fr-mb-2w' severity='error' title='Saisie incomplète' description={validationErrors[0]} />
+        <Alert small classes={QUICK_ALERT_CLASSES} className='fr-mt-2w fr-mb-2w' severity='error' title='Saisie incomplète' description={validationErrors[0]} />
       )}
       {review}
       {!isCorrection && !hasAnyValue && <p className='fr-hint-text fr-mt-1w'>Saisissez au moins {isIndexMeasurementType(measurementType) ? 'un index' : 'un volume'} pour soumettre.</p>}
@@ -1572,7 +1575,7 @@ const QuickDeclarationForm = ({
             />
 
             {isConverting && (
-              <Alert small className='fr-mb-2w' severity='info'
+              <Alert small classes={QUICK_ALERT_CLASSES} className='fr-mb-2w' severity='info'
                 title={measurementType === 'INDEX' ? 'Vous passez cette déclaration en index.' : 'Vous passez cette déclaration en volumes.'}
                 description={measurementType === 'INDEX'
                   ? 'Vérifiez que chaque valeur reportée correspond à l’index lu sur le compteur à la date choisie. Effacez la valeur pour retirer la mesure de ce point.'
