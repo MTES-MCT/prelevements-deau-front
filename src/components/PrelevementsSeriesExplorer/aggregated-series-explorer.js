@@ -575,6 +575,7 @@ const AggregatedSeriesExplorer = ({
 
       map.set(paramValue, {
         parameterId: paramValue,
+        metricTypeCode: meta.metricTypeCode ?? optionMetadata?.metricTypeCode ?? paramValue.split(':')[0],
         parameter: parameterLabel,
         parameterLabel,
         unit: meta.unit ?? optionMetadata?.unit ?? metadata?.unit ?? '',

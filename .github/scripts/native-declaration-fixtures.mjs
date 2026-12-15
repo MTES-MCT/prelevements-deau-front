@@ -88,6 +88,9 @@ export async function handleNativeDeclarationFixture(request, send) {
     source.chunks[1].parsingInfo.issues.push({code: 'OVERLAPPING_SERIES', severity: 'error'})
   }
   if (authorization.includes('-readonly-map-')) {
+    declaration.files = ['Janvier.xlsx', 'Complément.xlsx'].map(filename => ({id: filename, filename}))
+    source.chunks[0].metadata.associatedPoints = ['12 | Source partagée']
+    source.chunks[0].metadata.totalWaterVolumeWithdrawn = 123.456
     for (const chunk of source.chunks) {
       chunk.pointPrelevement.coordinates = {type: 'Point', coordinates: [55.5, -21]}
     }

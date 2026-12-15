@@ -900,7 +900,7 @@ const QuickDeclarationEntryRow = ({
             disabled={inputsDisabled}
             readOnly={valueReadOnly}
             value={formatNumberInput(row.value)}
-            placeholder={correction ? (isConvertingMeasure && !row.removed ? '' : 'Aucune') : '0'}
+            placeholder={correction && (!isConvertingMeasure || row.removed) ? 'Aucune' : undefined}
             onFocus={() => setActivePointId(pointId)}
             onBlur={correction ? () => setIsEditingMeasure(false) : undefined}
             onChange={event => { if (!valueReadOnly) handleValueChange(pointId, event, row.value) }}
@@ -1152,6 +1152,7 @@ const DeclarationMapPanel = ({
 
   return (
     <QuickDeclarationMapPanel
+      instantFocus
       fitAllInitially={isCorrection}
       contactHref={isCorrection ? undefined : pointsContactMailto}
       points={mapPoints}
@@ -1425,7 +1426,7 @@ const QuickDeclarationForm = ({
         const numericValue = Number(row.value)
 
         if (!hasCompleteValue || !Number.isFinite(numericValue) || numericValue < 0) {
-          nextValidationErrors.push(`${pointName} : ${valueValidationLabel} doit être un nombre positif.`)
+          nextValidationErrors.push(`${pointName} : ${valueValidationLabel} doit être un nombre positif ou nul.`)
         }
 
         if (!hasUsage) {

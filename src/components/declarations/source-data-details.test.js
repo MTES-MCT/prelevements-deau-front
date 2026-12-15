@@ -55,6 +55,30 @@ function cells(container) {
   return container.querySelectorAll('tbody tr').map(row => row.querySelectorAll('td').map(cell => cell.textContent.trim().replaceAll(/\s+/g, ' ')))
 }
 
+test('les séries du même point conservent leurs paramètres, unités et points de suivi sans créer de lien supplémentaire', t => {
+  const source = {
+    id: 'source', type: 'DECLARATION', metadata: {nativeTemporal: true},
+    chunks: ['débit restitué', 'débit réservé', 'débit', 'volume', 'pH'].map((parameter, index) => ({
+      id: `serie-${index}`, pointPrelevementId: 'point', pointPrelevement: {id: 'point', name: 'Source test', flowType: 'PRELEVEMENT'},
+      metadata: {
+        nativeTemporal: true, parameter, unit: ['L/s', 'L/s', 'L/s', 'm³', ''][index],
+        associatedPoints: index === 3 ? ['10 | Source A', '11 | Source B'] : undefined
+      }
+    }))
+  }
+  const page = htmlParser.parse(renderToStaticMarkup(createElement(SourceDataDetails, {source})))
+  const articles = page.querySelectorAll('article')
+  const labels = ['Débit restitué (L/s)', 'Débit réservé (L/s)', 'Débit prélevé (L/s)', 'Volume prélevé (m³)', 'pH']
+  t.is(articles.length, labels.length)
+  for (const [index, article] of articles.entries()) {
+    t.is(article.textContent.split(labels[index]).length, 2)
+    t.is(article.querySelectorAll('a').length, 1)
+    t.is(article.querySelector('a').getAttribute('href'), '/points-prelevement/point')
+    t.is(article.textContent.includes('Suivi commun avec'), index === 3)
+  }
+  t.true(articles[3].textContent.includes('Suivi commun avec 10 | Source A · 11 | Source B'))
+})
+
 test('une campagne affiche une fois chaque index déclaré à sa date, même lorsque les index sont égaux', t => {
   const readings = [
     reading('fin', '2026-10-31', 12400),

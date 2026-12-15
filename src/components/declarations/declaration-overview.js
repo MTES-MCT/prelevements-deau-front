@@ -10,6 +10,7 @@ import VerificationBadge from '@/components/declarations/verification-badge.js'
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
 import {getDeclarationTypeLabel} from '@/lib/declaration-types.js'
+import {getDeclarationVolumeLabel} from '@/lib/declaration-volume-label.js'
 import {
   dataSourceTypeLabels,
   formatFullAddress,
@@ -241,22 +242,6 @@ function getTelemetryPreleveurNames(source, declaration) {
   return names
 }
 
-function getVolumeLabel(source) {
-  const withdrawn = source?.metadata?.totalWaterVolumeWithdrawn
-  const discharged = source?.metadata?.totalWaterVolumeDischarged
-  const labels = []
-
-  if (typeof withdrawn === 'number' && withdrawn > 0) {
-    labels.push(`${formatNumber(withdrawn)} m³ prélevés`)
-  }
-
-  if (typeof discharged === 'number' && discharged > 0) {
-    labels.push(`${formatNumber(discharged)} m³ rejetés`)
-  }
-
-  return labels.join(' · ')
-}
-
 function getSourceExactPeriodLabel(source) {
   if (isMeterTelemetrySource(source)) return getSourcePeriodLabel(source)
   const dates = getSourceDisplayDates(source)
@@ -339,7 +324,7 @@ function getDepositDetail({declaration, kind, source}) {
 function getNatureDetails({declaration, kind, source}) {
   const declarationType = getDeclarationTypeLabel(declaration?.type, declaration?.declarationType)
   const volumeLabel = kind !== 'SPREADSHEET' || getDeclarationProcessingStatus(declaration, source) === 'COMPLETED'
-    ? getVolumeLabel(source)
+    ? getDeclarationVolumeLabel(source)
     : null
 
   if (kind === 'MANUAL') {
@@ -676,7 +661,7 @@ const DeclarationOverview = ({
           <div className={footerGridClassName}>
             {hasFiles && (
               <section className='min-w-0'>
-                <h2 className='fr-text--xs fr-mb-2v font-semibold uppercase text-gray-500'>Fichiers</h2>
+                <h2 className='fr-text--xs fr-mb-2v font-semibold uppercase text-gray-500'>Fichiers ({declaration.files.length})</h2>
                 <FileList
                   files={declaration.files}
                   declarationType={declaration.declarationType}

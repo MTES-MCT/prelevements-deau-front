@@ -126,7 +126,7 @@ for (const [period, boundary, label] of [['after', '2026-10-26', 'commençant ap
   })
 }
 
-test('les axes des séries natives restent lisibles avec une précision de quinze décimales', async ({page, context}) => {
+test('les séries natives affichent un total au dixième et envoient le choix d’agrégation du débit', async ({page, context}) => {
   const apiToken = await authenticate(context)
   await controlFixture(context, apiToken, {nativePrecision: 'true'})
   await page.goto(`${frontUrl}/declarants/${chartSeriesIds.collecteur}`)
@@ -136,7 +136,19 @@ test('les axes des séries natives restent lisibles avec une précision de quinz
   await expect(ticks.first()).toBeVisible()
   const labels = await ticks.allTextContents()
   expect(labels.length).toBeGreaterThan(1)
-  expect(labels.some(text => !text.trim() || /,\d*0{4}$|…|\.{3}/.test(text))).toBe(false)
+  expect(labels.some(text => !text.trim() || /,\d{2}|…|\.{3}/.test(text))).toBe(false)
+  const totals = page.getByLabel('Totaux sur la période affichée')
+  await expect(totals).toContainText(/300\s*000,2\s*m³/)
+  const operator = page.getByRole('combobox', {name: 'Agrégation Débit prélevé (L/s)', exact: true})
+  await expect(operator).toHaveValue('mean')
+  for (const choice of ['min', 'max']) {
+    await operator.selectOption(choice)
+    await expect.poll(async () => aggregates(await getRequests(context, apiToken)).some(
+      ({query, completedAt}) => completedAt && query.metricTypeCode === 'débit' && query.temporalOperator === choice
+    )).toBe(true)
+    await expect(operator).toHaveValue(choice)
+    await expect(totals).toContainText(/300\s*000,2\s*m³/)
+  }
 })
 
 test('DSFR reste actif après navigation client vers une fiche déclarant', async ({page, context}) => {

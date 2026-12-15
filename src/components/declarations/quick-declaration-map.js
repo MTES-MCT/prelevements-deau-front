@@ -86,6 +86,19 @@ function buildBounds(points) {
   return bounds
 }
 
+// Keep the overview behind the detailed IGN tiles. A jump to a distant point
+// otherwise clears the raster until its new tiles arrive, especially in Firefox.
+function addFocusOverview(map, points) {
+  const camera = points.length > 1 && map.cameraForBounds(buildBounds(points), {
+    padding: FIT_BOUNDS_PADDING,
+    maxZoom: FIT_BOUNDS_MAX_ZOOM
+  })
+  const zoom = Math.max(0, Math.floor(camera?.zoom ?? DEFAULT_MAP_ZOOM))
+  const id = 'quick-declaration-overview'
+  map.addSource(id, {...planIGN.sources.ign, minzoom: zoom, maxzoom: zoom})
+  map.addLayer({id, source: id, type: 'raster', paint: {'raster-fade-duration': 0}}, 'ign')
+}
+
 function moveToPoints(map, points, {duration = 0} = {}) {
   if (!map || points.length === 0) {
     return
@@ -217,6 +230,7 @@ const QuickDeclarationMap = ({
   selectedPointIds = [],
   declaredPointIds = [],
   fitAllInitially = false,
+  instantFocus = false,
   focusRequestId = 0,
   onHoverPoint,
   onFocusPoint
@@ -258,6 +272,7 @@ const QuickDeclarationMap = ({
   }, [onFocusPoint])
 
   useEffect(() => {
+    const previous = stateRef.current
     stateRef.current = {
       activePointId,
       hoveredPointId,
@@ -265,7 +280,19 @@ const QuickDeclarationMap = ({
       selectedPointIdSet,
       declaredPointIdSet
     }
-  }, [activePointId, declaredPointIdSet, hoveredPointId, pointDisplayNames, selectedPointIdSet])
+
+    const source = mapRef.current?.getSource?.('quick-declaration-points')
+    if (!source?.setData) return
+    // Typing more digits in a filled field does not change any map feature.
+    const changed = previous.activePointId !== activePointId || previous.hoveredPointId !== hoveredPointId
+      || pointsWithCoordinates.some(point => {
+        const id = normalizePointId(getPointId(point))
+        return previous.pointDisplayNames[id] !== pointDisplayNames[id]
+          || previous.selectedPointIdSet.has(id) !== selectedPointIdSet.has(id)
+          || previous.declaredPointIdSet.has(id) !== declaredPointIdSet.has(id)
+      })
+    if (changed) source.setData(buildFeatures(pointsWithCoordinates, stateRef.current))
+  }, [activePointId, declaredPointIdSet, hoveredPointId, pointDisplayNames, pointsWithCoordinates, selectedPointIdSet])
 
   useEffect(() => {
     if (!containerRef.current || pointsWithCoordinates.length === 0) {
@@ -290,6 +317,7 @@ const QuickDeclarationMap = ({
     map.addControl(new maplibre.NavigationControl({showCompass: false}), 'bottom-right')
 
     map.on('load', () => {
+      if (instantFocus) addFocusOverview(map, pointsWithCoordinates)
       const data = buildFeatures(pointsWithCoordinates, stateRef.current)
       map.addSource('quick-declaration-points', {
         type: 'geojson',
@@ -594,7 +622,7 @@ const QuickDeclarationMap = ({
       map.remove()
       mapRef.current = null
     }
-  }, [fitAllInitially, pointsWithCoordinates])
+  }, [fitAllInitially, instantFocus, pointsWithCoordinates])
 
   useEffect(() => {
     const map = mapRef.current
@@ -605,29 +633,10 @@ const QuickDeclarationMap = ({
       return
     }
 
-    map.easeTo({
-      center: coordinates,
-      zoom: Math.max(map.getZoom(), POINT_FOCUS_ZOOM),
-      duration: 350
-    })
-  }, [activePointId, focusRequestId, pointsWithCoordinates])
-
-  useEffect(() => {
-    const map = mapRef.current
-    const source = map?.getSource?.('quick-declaration-points')
-
-    if (!source?.setData) {
-      return
-    }
-
-    source.setData(buildFeatures(pointsWithCoordinates, {
-      activePointId,
-      hoveredPointId,
-      pointDisplayNames,
-      selectedPointIdSet,
-      declaredPointIdSet
-    }))
-  }, [activePointId, declaredPointIdSet, hoveredPointId, pointDisplayNames, pointsWithCoordinates, selectedPointIdSet])
+    const target = {center: coordinates, zoom: Math.max(map.getZoom(), POINT_FOCUS_ZOOM)}
+    if (instantFocus) map.jumpTo(target)
+    else map.easeTo({...target, duration: 350})
+  }, [activePointId, focusRequestId, instantFocus, pointsWithCoordinates])
 
   const fitVisiblePoints = useCallback(() => {
     const map = mapRef.current

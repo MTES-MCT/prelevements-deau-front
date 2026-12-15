@@ -5,6 +5,7 @@ import VerificationBadge from '@/components/declarations/verification-badge.js'
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
 import {getDeclarationTypeLabel} from '@/lib/declaration-types.js'
+import {getDeclarationVolumeLabel} from '@/lib/declaration-volume-label.js'
 import {
   dataSourceTypeLabels,
   getDeclarationDisplayStatus,
@@ -230,22 +231,6 @@ function isSpreadsheetTreatmentPending(declaration, source) {
   return declaration?.dataSourceType === 'SPREADSHEET' && isDeclarationTreatmentPending(declaration, source)
 }
 
-function getVolumeLabel(source) {
-  const withdrawn = source?.metadata?.totalWaterVolumeWithdrawn
-  const discharged = source?.metadata?.totalWaterVolumeDischarged
-  const labels = []
-
-  if (typeof withdrawn === 'number' && withdrawn > 0) {
-    labels.push(`${formatNumber(withdrawn)} m³ prélevés`)
-  }
-
-  if (typeof discharged === 'number' && discharged > 0) {
-    labels.push(`${formatNumber(discharged)} m³ rejetés`)
-  }
-
-  return labels.join(' · ')
-}
-
 function getSourceExactPeriodLabel(source) {
   if (isMeterTelemetrySource(source)) return getSourcePeriodLabel(source)
   const dates = getSourceDisplayDates(source)
@@ -272,7 +257,7 @@ function getSourceExactPeriodLabel(source) {
 
 function getQuickDeclarationNature(source, periodLabel) {
   const measurementType = source?.metadata?.measurementType ?? 'INDEX'
-  const volumeLabel = getVolumeLabel(source)
+  const volumeLabel = getDeclarationVolumeLabel(source)
   const presentation = quickDeclarationMeasurementPresentation[measurementType]
     ?? quickDeclarationMeasurementPresentation.INDEX
 
@@ -477,7 +462,7 @@ function getNatureSection({declaration, isManual, isTelemetry, kind, periodLabel
           label: declarationType
         }
         : null,
-      tertiary: getDeclarationProcessingStatus(declaration, source) === 'COMPLETED' ? getVolumeLabel(source) : null
+      tertiary: getDeclarationProcessingStatus(declaration, source) === 'COMPLETED' ? getDeclarationVolumeLabel(source) : null
     }
   }
 
@@ -486,7 +471,7 @@ function getNatureSection({declaration, isManual, isTelemetry, kind, periodLabel
     label: 'Déclaré',
     primary: periodLabel,
     secondary: declarationType,
-    tertiary: getVolumeLabel(source)
+    tertiary: getDeclarationVolumeLabel(source)
   }
 }
 

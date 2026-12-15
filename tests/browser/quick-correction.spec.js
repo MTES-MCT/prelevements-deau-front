@@ -402,6 +402,33 @@ test('une vérification encore en cours ne peut confirmer la date précédente',
   expect((await state()).entries[0].readingDate).toBe('2026-09-14')
 })
 
+test('le focus passe directement au point suivant sans charger les tuiles du trajet', async ({page, context}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'})
+  await session(context, 'DECLARANT', 'multi')
+  await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
+  const map = page.locator('[data-map-points="2"]')
+  await expect(map).toHaveAttribute('data-map-ready', 'true', {timeout: 20_000})
+  const canvas = await map.locator('canvas').elementHandle()
+  await quantity(page, '001').focus()
+  await expect(map).toHaveAttribute('data-map-visible-count', '1')
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+
+  const columns = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.hostname === 'data.geopf.fr' && url.searchParams.get('TILEMATRIX') === '19') {
+      columns.push(Number(url.searchParams.get('TILECOL')))
+    }
+  })
+  await quantity(page, '001').press('Enter')
+  await expect(quantity(page, '002')).toBeFocused()
+  await expect.poll(() => columns.length).toBeGreaterThan(0)
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+  // Only tiles around the new point, not the 58 columns between the two wells.
+  expect(Math.max(...columns) - Math.min(...columns)).toBeLessThan(10)
+  expect(await canvas.evaluate(node => node.isConnected)).toBe(true)
+})
+
 test('une date puis une période déplacent ensemble les mesures de deux points', async ({page, context}) => {
   const state = await session(context, 'DECLARANT', 'multi')
   const edit = `${front}/saisie-en-ligne/${ids.declaration}/modifier`

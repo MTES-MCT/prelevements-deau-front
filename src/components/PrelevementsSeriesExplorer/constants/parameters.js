@@ -45,7 +45,7 @@ export const AGGREGATED_PARAMETERS = [
     type: 'cumulative',
     defaultTemporalOperator: 'sum',
     temporalOperators: VOLUME_TEMPORAL_OPERATORS,
-    precision: 0
+    precision: 1
   },
   {
     parameter: 'volume restitué',
@@ -53,7 +53,7 @@ export const AGGREGATED_PARAMETERS = [
     type: 'cumulative',
     defaultTemporalOperator: 'sum',
     temporalOperators: VOLUME_TEMPORAL_OPERATORS,
-    precision: 0
+    precision: 1
   },
   {
     parameter: 'index',
@@ -109,7 +109,7 @@ export const AGGREGATED_PARAMETERS = [
     type: 'instantaneous',
     defaultTemporalOperator: 'mean',
     temporalOperators: STANDARD_TEMPORAL_OPERATORS,
-    precision: 0
+    precision: 1
   },
   {
     parameter: 'nitrates',
@@ -117,7 +117,7 @@ export const AGGREGATED_PARAMETERS = [
     type: 'instantaneous',
     defaultTemporalOperator: 'mean',
     temporalOperators: STANDARD_TEMPORAL_OPERATORS,
-    precision: 0
+    precision: 1
   },
   {
     parameter: 'sulfates',
@@ -125,7 +125,7 @@ export const AGGREGATED_PARAMETERS = [
     type: 'instantaneous',
     defaultTemporalOperator: 'mean',
     temporalOperators: STANDARD_TEMPORAL_OPERATORS,
-    precision: 0
+    precision: 1
   },
   {
     parameter: 'turbidité',
