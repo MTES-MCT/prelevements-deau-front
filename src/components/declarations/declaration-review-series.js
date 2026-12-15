@@ -32,6 +32,33 @@ function OtherPeriods({row}) {
   ))
 }
 
+function ReviewPoint({row, mixedFlows, marker, children}) {
+  const identifiers = [row.countingCode && `Code comptage : ${row.countingCode}`, row.compteurName && `Compteur ${row.compteurName}`,
+    (mixedFlows || row.flowType === 'REJET') && (row.flowType === 'REJET' ? 'Rejet' : 'Prélèvement')].filter(Boolean)
+  return (
+    <section aria-label={[row.pointName, ...identifiers].join(' — ')} className='border-t border-[var(--border-default-grey)] py-3'>
+      <h3 className='fr-h6 fr-mb-1v'>{row.pointName}{marker && <span className='fr-badge fr-badge--sm fr-ml-1w'>{marker}</span>}</h3>
+      {identifiers.length > 0 && <p className='fr-hint-text fr-mb-1v'>{identifiers.join(' · ')}</p>}
+      {children}
+    </section>
+  )
+}
+
+export function WithdrawalSeries({rows, showDates}) {
+  const mixedFlows = new Set(rows.map(row => row.flowType).filter(Boolean)).size > 1
+  return rows.map((row, i) => {
+    const {before} = row
+    const index = before.type === 'INDEX'
+    return (
+      <ReviewPoint key={i} row={row} mixedFlows={mixedFlows}>
+        <p className='fr-mb-1w'>{index ? 'Index (m³)' : 'Volume'} : <strong>{index ? number(before.value) : formatReviewVolume(before.value)}</strong>
+          {showDates && <> · {index ? `le ${formatQuickDate(before.readingDate)}` : range(before.periodStartDate, before.periodEndDate)}</>}
+        </p>
+      </ReviewPoint>
+    )
+  })
+}
+
 export function DeclarationReviewSeries({series, payload, declarationId, originalDates}) {
   const mixedFlows = new Set(series.map(row => row.flowType).filter(Boolean)).size > 1
   const ordered = [...series].sort((a, b) => Number(a.status === 'UNCHANGED') - Number(b.status === 'UNCHANGED'))
@@ -44,13 +71,9 @@ export function DeclarationReviewSeries({series, payload, declarationId, origina
     const marker = row.status === 'REMOVED' ? 'Supprimé' : changedValue ? 'Modifié' : null
     const quantity = index ? number : formatReviewVolume
     const compareWarnings = row.warnings.filter(item => ['INDEX_BELOW_PREVIOUS', 'INDEX_ABOVE_NEXT'].includes(item.code))
-    const identifiers = [row.countingCode && `Code comptage : ${row.countingCode}`, row.compteurName && `Compteur ${row.compteurName}`,
-      (mixedFlows || row.flowType === 'REJET') && (row.flowType === 'REJET' ? 'Rejet' : 'Prélèvement')].filter(Boolean)
     const oldSpecificDate = before && originalDates && !originalDates.readingDate && !originalDates.periodStartDate
     return (
-      <section key={i} aria-label={[row.pointName, ...identifiers].join(' — ')} className='border-t border-[var(--border-default-grey)] py-3'>
-        <h3 className='fr-h6 fr-mb-1v'>{row.pointName}{marker && <span className='fr-badge fr-badge--sm fr-ml-1w'>{marker}</span>}</h3>
-        {identifiers.length > 0 && <p className='fr-hint-text fr-mb-1v'>{identifiers.join(' · ')}</p>}
+      <ReviewPoint key={i} row={row} mixedFlows={mixedFlows} marker={marker}>
         <p className='fr-mb-1w'>{index ? 'Index (m³)' : 'Volume'} : <strong>{quantity(measure.value)}</strong>
           {changedValue && <> au lieu de {quantity(before.value)}</>}
           {oldSpecificDate && <> · Saisie initiale {before.readingDate ? `du ${formatQuickDate(before.readingDate)}` : range(before.periodStartDate, before.periodEndDate)}</>}
@@ -66,7 +89,7 @@ export function DeclarationReviewSeries({series, payload, declarationId, origina
           {w.code === 'INDEX_ABOVE_NEXT' && <> Aucun volume calculé {range(w.readingDate, w.neighborDate)}.</>}
         </p>)}
         {payload && compareWarnings.length > 0 && <QuickDeclarationContact payload={payload} declarationId={declarationId} label={[row.pointName, row.countingCode].filter(Boolean).join(' — ')} warnings={compareWarnings} />}
-      </section>
+      </ReviewPoint>
     )
   })
 }

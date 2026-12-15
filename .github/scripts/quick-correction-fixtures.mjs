@@ -24,6 +24,24 @@ const countings = [ids.exploitation, ids.secondExploitation].map((exploitationId
   usageLabel: 'Irrigation', compteurName: null, compteurId: null
 }))
 
+async function recordRequest(request, state, path) {
+  const parts = []
+  for await (const part of request) parts.push(part)
+  const body = JSON.parse(Buffer.concat(parts))
+  state.requests.push({method: request.method, path, body})
+  return body
+}
+
+function measure(row, type, october) {
+  if (!row) return null
+  const {value, readingDate, periodStartDate, periodEndDate} = row
+  if (type === 'VOLUME') return {type, value, periodStartDate, periodEndDate}
+  const previousReading = october && row.exploitationId === ids.exploitation
+    ? {date: '2026-10-22', value: 212858}
+    : {date: '2026-09-01', value: row.exploitationId === ids.exploitation ? 100 : 0}
+  return {type, value, readingDate, previousReading, computedVolume: value >= previousReading.value ? value - previousReading.value : null}
+}
+
 export async function handleQuickCorrectionFixture(request, send) {
   const authorization = request.headers.authorization
   if (!isQuickCorrectionFixture(authorization)) return false
@@ -36,11 +54,14 @@ export async function handleQuickCorrectionFixture(request, send) {
   const multipoint = authorization.includes('-multi-')
   const mixedDates = authorization.includes('-legacy-')
   const volumePair = authorization.includes('-multi-volumes-')
+  const october = authorization.includes('-october-')
+  const secondValue = authorization.includes('-zero-') ? 0 : volumePair ? 1500 : 230
+  const first = october ? {...original, value: 213785, readingDate: '2026-10-27'} : original
   const formEntries = multipoint ? [countings[0], {...countings[1], pointPrelevementId: ids.secondPoint, pointName: 'Puits du Moulin', flowType: volumePair ? 'REJET' : 'PRELEVEMENT'}] : authorization.includes('-fixed-') ? countings : [countings[0]]
-  const initialEntries = multipoint ? [original, {...formEntries[1], id: ids.secondRow, value: 230,
-    readingDate: mixedDates ? '2026-09-13' : original.readingDate}] : [original]
+  const initialEntries = multipoint ? [first, {...formEntries[1], id: ids.secondRow, value: secondValue,
+    readingDate: mixedDates ? '2026-09-13' : first.readingDate}] : [first]
   const startingEntries = volumePair ? formEntries.map((slot, index) => ({...slot, id: index ? ids.secondRow : ids.row,
-    value: index ? 1500 : 2217, periodStartDate: '2026-09-01', periodEndDate: '2026-09-07'})) : initialEntries
+    value: index ? secondValue : 2217, periodStartDate: '2026-09-01', periodEndDate: '2026-09-07'})) : initialEntries
   const state = sessions.get(authorization) ?? {revision: 0, measurementType: volumePair ? 'VOLUME' : 'INDEX', entries: startingEntries, requests: []}
   sessions.set(authorization, state)
   const respond = (status, value) => {send(status, value); return true}
@@ -53,7 +74,29 @@ export async function handleQuickCorrectionFixture(request, send) {
     return respond(200, {success: true, data: []})
   }
   const sourcePath = `/api/sources/${ids.source}`
-  const common = {id: ids.declaration, sourceId: ids.source, code: 'PE-2026', createdAt: '2026-09-13T00:00:00Z'}
+  const common = {id: ids.declaration, sourceId: ids.source, code: 'PE-2026', createdAt: october ? '2026-10-28T00:00:00Z' : '2026-09-13T00:00:00Z'}
+  const denied = role !== 'DECLARANT' || authorization.includes('-collector-denied-')
+  if ((pathname === `${base}/withdrawal/preview` && request.method === 'POST') || (pathname === base && request.method === 'DELETE')) {
+    if (denied || isFile || isCampaign || isTelemetry) return respond(403, {message: 'Droits insuffisants.'})
+    const body = await recordRequest(request, state, pathname)
+    if (request.method === 'DELETE') {
+      if (!state.withdrawalToken || body.previewToken !== state.withdrawalToken) return respond(409, {message: 'Aperçu périmé.'})
+      state.withdrawnAt = october ? '2026-10-29T12:00:00Z' : '2026-09-22T12:00:00Z'
+      return respond(200, {success: true, data: {id: ids.declaration, withdrawnAt: state.withdrawnAt}})
+    }
+    state.withdrawalToken = randomUUID()
+    const series = state.entries.map(row => {
+      const before = measure(row, state.measurementType, october)
+      const period = {periodStartDate: before.previousReading?.date ?? before.periodStartDate,
+        periodEndDate: before.readingDate ?? before.periodEndDate, before: before.computedVolume ?? before.value, after: null}
+      return {pointName: row.pointName, countingCode: row.countingCode, compteurName: row.compteurName,
+        flowType: row.flowType ?? 'PRELEVEMENT', before, after: null, status: 'REMOVED', periods: [period], warnings: []}
+    })
+    return respond(200, {success: true, data: {previewToken: state.withdrawalToken, series, changes: series.flatMap(row => row.periods)}})
+  }
+  if (state.withdrawnAt && pathname === base) {
+    return respond(200, {success: true, data: {...common, processingStatus: 'WITHDRAWN', withdrawnAt: state.withdrawnAt, files: []}})
+  }
   if (pathname === base || pathname === sourcePath) {
     if (isCampaign || isTelemetry) {
       const metadata = isCampaign ? {manualQuickDeclaration: true, collectionCampaignId: 'campagne'} : {}
@@ -74,8 +117,8 @@ export async function handleQuickCorrectionFixture(request, send) {
     return respond(200, {success: true, data: pathname === base ? {...declaration, source} : {...source, declaration}})
   }
   if (pathname !== `${base}/quick` && pathname !== `${base}/quick/preview` && pathname !== '/api/declarations/quick/contact') return false
-  if (isFile || isCampaign || isTelemetry) return respond(404, {message: 'Saisie en ligne introuvable.'})
-  if (role !== 'DECLARANT' || authorization.includes('-collector-denied-')) return respond(403, {message: 'Droits insuffisants.'})
+  if (isFile || isCampaign || isTelemetry || state.withdrawnAt) return respond(404, {message: 'Saisie en ligne introuvable.'})
+  if (denied) return respond(403, {message: 'Droits insuffisants.'})
   if (request.method === 'GET') {
     const emptyEntries = state.entries.length ? formEntries.filter(slot => !state.entries.some(row => row.exploitationId === slot.exploitationId)) : []
     const mapPoints = state.entries.length ? [...new Map(formEntries.map(slot => [slot.pointPrelevementId, {
@@ -85,10 +128,7 @@ export async function handleQuickCorrectionFixture(request, send) {
     return respond(200, {success: true, data: {...common, revision: state.revision, supportsReceiptRowOrder: true,
       measurementType: state.measurementType, entries: state.entries, emptyEntries, mapPoints}})
   }
-  const parts = []
-  for await (const part of request) parts.push(part)
-  const body = JSON.parse(Buffer.concat(parts))
-  state.requests.push({path: pathname, body})
+  const body = await recordRequest(request, state, pathname)
   if (pathname.endsWith('/contact')) return respond(200, {success: true})
   const {previewToken: supplied, ...draft} = body
   if (draft.entries.some(input => !formEntries.some(slot => slot.exploitationId === input.exploitationId && slot.pointPrelevementId === input.pointPrelevementId))) {
@@ -115,15 +155,8 @@ export async function handleQuickCorrectionFixture(request, send) {
           exploitationId: available.exploitationId, readingDate: day, value: current.value, neighborDate: '2026-09-11',
           neighborValue: 100, message: 'Index supérieur au relevé suivant (100 m³ le 11/09/2026).'})
       }
-      const measure = (value, type) => {
-        if (!value) return null
-        if (type === 'VOLUME') return {type, value: value.value, periodStartDate: value.periodStartDate, periodEndDate: value.periodEndDate}
-        const prior = available.countingCode === '001' ? 100 : 0
-        return {type, value: value.value, readingDate: value.readingDate, previousReading: {date: '2026-09-01', value: prior},
-          computedVolume: value.value >= prior ? value.value - prior : null}
-      }
-      const before = measure(previous, state.measurementType)
-      const after = measure(current && {...current, ...dates}, draft.measurementType)
+      const before = measure(previous, state.measurementType, october)
+      const after = measure(current && {...current, ...dates}, draft.measurementType, october)
       series.push({pointName: available.pointName, countingCode: available.countingCode, compteurName: previous?.compteurName ?? null,
         flowType: available.flowType ?? 'PRELEVEMENT', before, after, status: !after ? 'REMOVED' : !before ? 'ADDED' : 'MODIFIED',
         periods: [], warnings: warnings.filter(warning => warning.exploitationId === available.exploitationId)})
@@ -131,7 +164,7 @@ export async function handleQuickCorrectionFixture(request, send) {
       changes.push({pointName: available.pointName, exploitationId: available.exploitationId, pointPrelevementId: available.pointPrelevementId,
         periodStartDate: measurement.readingDate ?? measurement.periodStartDate,
         periodEndDate: measurement.readingDate ?? measurement.periodEndDate,
-        before: previous ? 25 : null, after: current?.value ?? null})
+        before: before?.computedVolume ?? before?.value ?? null, after: after?.computedVolume ?? after?.value ?? null})
     }
     // The API can return the affected points in a different order from the form.
     return respond(200, {success: true, data: {previewToken, changes, warnings: warnings.reverse(), series}})

@@ -153,18 +153,40 @@ test('une seule borne historique divergente demande une période complète ; le 
   t.true(requiresDateSelection)
   t.deepEqual(dates, {readingDate: '', periodStartDate: '', periodEndDate: ''})
   t.true(getQuickEditorInitialDates({...volumes, requiresDateSelection: true}).requiresDateSelection)
-  rows[0].removed = true
+  Object.assign(rows[0], {value: '', removed: true})
   t.is(build(mixed, rows).payload, null)
   const period = {periodStartDate: '2026-01-01', periodEndDate: '2026-01-20'}
   const {reviewEntries} = build(mixed, rows, 'VOLUME', period)
   t.deepEqual(reviewEntries.map(({before, after}) => [before.periodEndDate, after]), [['2026-01-15', null]])
-  rows[1].removed = true
+  Object.assign(rows[1], {value: '', removed: true})
   const empty = build(mixed, rows)
-  t.deepEqual(empty.payload, {measurementType: 'VOLUME', revision: 2, entries: [], receiptRowOrder: [{id: 'a'}, {id: 'b'}]})
-  const olderServer = build({...mixed, supportsReceiptRowOrder: undefined}, rows)
-  t.deepEqual(olderServer.payload, {measurementType: 'VOLUME', revision: 2, entries: []})
+  t.true(empty.withdraw)
+  t.is(empty.payload, null)
   t.deepEqual(empty.errors, [])
   t.true(empty.reviewEntries.every(entry => entry.after === null))
+})
+
+test('seul l’effacement explicite de toutes les valeurs propose la suppression, même avec des comptages initialement vides', t => {
+  const record = {...declaration, emptyEntries: [otherCounting]}
+  const rows = createQuickEditorRows(record)
+  Object.assign(rows[0], {value: '', removed: true})
+  const partial = build(record, rows)
+  t.false(partial.withdraw)
+  t.deepEqual(partial.payload.entries.map(entry => entry.value), [0])
+  for (const value of ['', '5.', 'invalide']) {
+    rows[1].value = value
+    const draft = build(record, rows)
+    t.false(draft.withdraw)
+    t.is(draft.payload, null)
+  }
+  Object.assign(rows[1], {value: '', removed: true})
+  t.false(build(record, rows.slice(1)).withdraw)
+  t.true(build(record, rows).withdraw)
+  t.is(build(record, rows).payload, null)
+  rows[2].value = '0'
+  t.false(build(record, rows).withdraw)
+  t.is(build(record, rows).payload.entries[0].value, 0)
+  t.false(build({...declaration, entries: []}, []).withdraw)
 })
 
 test('le périmètre fixe affiche le comptage vide dès le départ et ignore les exploitations extérieures', t => {
@@ -198,10 +220,11 @@ test('effacer un ancien comptage puis le rétablir garde son identité et sa dat
     countingCode: '001', compteurId: 'meter', compteurName: 'M-100'}], emptyEntries: [declaration.entries[0]]}
   const rows = createQuickEditorRows(old)
   t.is(rows.length, 1)
-  rows[0].value = ''
-  t.deepEqual(build(old, rows).payload.entries, [])
+  Object.assign(rows[0], {value: '', removed: true})
+  t.true(build(old, rows).withdraw)
+  t.is(build(old, rows).payload, null)
   t.is(build(old, rows).reviewEntries[0].after, null)
-  rows[0].value = '12'
+  Object.assign(rows[0], {value: '12', removed: false})
   const {payload, reviewEntries} = build(old, rows, 'INDEX', {readingDate: '2026-01-21'})
   t.is(payload.entries[0].id, 'a')
   t.is(payload.entries[0].exploitationId, null)
@@ -273,8 +296,13 @@ test('passer une déclaration en index reporte chaque volume, même zéro, puis 
   const restored = rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME', true))
   t.deepEqual(restored.map(row => row.value), ['10', '0', ''])
   t.deepEqual(build(volumes, restored.map(convert), 'INDEX', dates).payload, payload)
-  Object.assign(rows[1], {value: '', removed: true})
-  t.deepEqual(build(volumes, rows, 'INDEX', dates).payload.entries, [])
+  rows[1].value = ''
+  t.false(build(volumes, rows, 'INDEX', dates).withdraw)
+  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
+  rows[1].removed = true
+  t.true(build(volumes, rows, 'INDEX', dates).withdraw)
+  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
+  t.false(build(volumes, rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME', true))).withdraw)
 })
 
 test('en création, chaque type conserve son propre brouillon et le nouveau type démarre vide', t => {

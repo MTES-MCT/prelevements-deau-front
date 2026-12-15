@@ -40,6 +40,7 @@ import {getQuickDeclarationContextAction} from '@/server/actions/declarations.js
 import {editPointUsageNameAction} from '@/server/actions/points-prelevement.js'
 import {formatNumber} from '@/utils/number.js'
 
+import DeclarationWithdrawal from './declaration-withdrawal.js'
 import QuickDeclarationMapPanel, {QuickDeclarationLayout} from './quick-declaration-map-panel.js'
 import QuickDeclarationReview from './quick-declaration-review.js'
 
@@ -857,12 +858,9 @@ const QuickDeclarationEntryRow = ({
         {meter && <p className='fr-text--xs fr-mb-0 mt-1'>Compteur {meter}</p>}
         {showInitial && (
           <p className='fr-hint-text fr-mb-0 mt-1 text-[0.72rem] leading-tight'>
-            Saisie initiale · {formatNumberInput(original.value)} m³
-            {(correction.showOriginalDates || !hasValue) && (
-              correction.originalType === 'INDEX'
-                ? ` le ${formatQuickDate(original.readingDate)}`
-                : ` du ${formatQuickDate(original.periodStartDate)} au ${formatQuickDate(original.periodEndDate)}`
-            )}
+            {correction.originalType === 'INDEX'
+              ? `Saisie initiale du ${formatQuickDate(original.readingDate)} – Index (m³) : ${formatNumberInput(original.value)}`
+              : `Saisie initiale du ${formatQuickDate(original.periodStartDate)} au ${formatQuickDate(original.periodEndDate)} – Volume : ${formatNumberInput(original.value)} m³`}
           </p>
         )}
         {lastReadingLabel && (
@@ -1113,9 +1111,8 @@ const QuickDeclarationEntriesPanel = ({
       )}
 
       {hasAnyValue && validationErrors.length > 0 && (
-        <Alert className='fr-mb-2w' severity='error' title='Saisie incomplète' description={validationErrors[0]} />
+        <Alert small className='fr-mt-2w fr-mb-2w' severity='error' title='Saisie incomplète' description={validationErrors[0]} />
       )}
-      {isCorrection && !hasAnyValue && validationErrors.length === 0 && <p role='status'>Toutes les mesures seront retirées de cette déclaration.</p>}
       {review}
       {!isCorrection && !hasAnyValue && <p className='fr-hint-text fr-mt-1w'>Saisissez au moins {isIndexMeasurementType(measurementType) ? 'un index' : 'un volume'} pour soumettre.</p>}
     </>
@@ -1575,7 +1572,7 @@ const QuickDeclarationForm = ({
             />
 
             {isConverting && (
-              <Alert className='fr-mb-2w' severity='info'
+              <Alert small className='fr-mb-2w' severity='info'
                 title={measurementType === 'INDEX' ? 'Vous passez cette déclaration en index.' : 'Vous passez cette déclaration en volumes.'}
                 description={measurementType === 'INDEX'
                   ? 'Vérifiez que chaque valeur reportée correspond à l’index lu sur le compteur à la date choisie. Effacez la valeur pour retirer la mesure de ce point.'
@@ -1631,7 +1628,9 @@ const QuickDeclarationForm = ({
           setActivePointId={setActivePointId}
           setComment={setComment}
           setHoveredPointId={setHoveredPointId}
-          review={(
+          review={correctionDraft?.withdraw ? (
+            <DeclarationWithdrawal declaration={declaration} returnHref={returnHref} />
+          ) : (
             <QuickDeclarationReview
               declarationId={declaration?.id}
               cancelHref={correction ? returnHref : undefined}

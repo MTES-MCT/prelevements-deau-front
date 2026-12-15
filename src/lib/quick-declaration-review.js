@@ -37,12 +37,30 @@ function hasMeasureDates(measure) {
   return Boolean(measure?.readingDate || (measure?.periodStartDate && measure?.periodEndDate))
 }
 
+function reviewDateTitle(measure) {
+  return measure.readingDate
+    ? `Relevé du ${formatQuickDate(measure.readingDate)}`
+    : `Volumes du ${formatReviewPeriod(measure.periodStartDate, measure.periodEndDate)}`
+}
+
+export function describeQuickWithdrawal(series) {
+  const rows = series.filter(row => row.before)
+  const first = rows[0]?.before
+  const commonDates = hasMeasureDates(first) && rows.every(({before}) => before.readingDate === first.readingDate
+    && before.periodStartDate === first.periodStartDate && before.periodEndDate === first.periodEndDate)
+  return {
+    title: commonDates ? `${reviewDateTitle(first)} – ce qui sera supprimé` : 'Ce qui sera supprimé',
+    showDates: !commonDates,
+    rows
+  }
+}
+
 export function describeQuickReviewDates(payload, originalDates) {
   const empty = !payload.entries.length
   const current = empty ? originalDates : payload
   if (!hasMeasureDates(current)) return null
   const isIndex = Boolean(current.readingDate)
-  const title = `${isIndex ? 'Relevé du ' + formatQuickDate(current.readingDate) : 'Volumes du ' + formatReviewPeriod(current.periodStartDate, current.periodEndDate)}`
+  const title = reviewDateTitle(current)
   if (empty || !originalDates) return {title}
   if (originalDates.type !== payload.measurementType) {
     return {title, tag: 'Type modifié', previous: hasMeasureDates(originalDates)
