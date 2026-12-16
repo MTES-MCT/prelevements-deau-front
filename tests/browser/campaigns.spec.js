@@ -990,7 +990,10 @@ test('collecteur et préleveur partagent le brouillon, conservent la saisie en c
     await page.reload()
     await expect(page.locator('[name="needs.season.volume"]')).toHaveValue('200')
     await expect(page.locator('[name="needs.season.volume"]')).toHaveAttribute('readonly', '')
+    // The read-only value is server-rendered. Wait for the client controls after reload.
+    await expect(page.locator('#fr-theme-modal-control-button')).toHaveAttribute('data-fr-js-modal-button', 'true')
     await page.getByRole('button', {name: 'Modifier ma réponse', exact: true}).click()
+    await expect(page.locator('[name="needs.season.volume"]')).toBeEditable()
     await page.locator('[name="needs.season.volume"]').fill('250')
     await page.getByRole('button', {name: 'Enregistrer le brouillon', exact: true}).click()
     await expect(page.getByText('Brouillon enregistré.', {exact: true})).toBeVisible()

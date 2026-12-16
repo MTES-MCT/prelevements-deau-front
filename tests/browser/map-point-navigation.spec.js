@@ -10,6 +10,9 @@ const pointPath = `/points-prelevement/${ids.point}`
 const mapPath = `/points-prelevement?point-prelevement=${ids.point}`
 const mapTile = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN49+kXAAWsAttzkl10AAAAAElFTkSuQmCC', 'base64')
 test.use({
+  // Use Chromium's full tab lifecycle for background tabs opened by a native
+  // middle or modified click. Headless Shell can load the URL without emitting a page event.
+  channel: async ({browserName}, provide) => provide(browserName === 'chromium' ? 'chromium' : undefined),
   ignoreHTTPSErrors: true,
   reducedMotion: 'reduce',
   // Keep every tab on loopback without intercepting the new tab's first navigation.
