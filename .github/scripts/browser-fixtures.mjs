@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto'
+import {json} from 'node:stream/consumers'
 import {readFile} from 'node:fs/promises'
 import {isChartSeriesFixture, handleChartSeriesFixtureRequest} from './chart-series-fixtures.mjs'
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
@@ -29,6 +31,7 @@ import {isDocumentUploadFixture, handleDocumentUploadFixture} from './document-u
 const zoneId = '11111111-1111-4111-8111-111111111111'
 const meterId = '22222222-2222-4222-8222-222222222222'
 const secondMeterId = '33333333-3333-4333-8333-333333333333'
+const magicLinkRequests = new Map()
 const meterRequests = new Map()
 const refreshedMeters = new Set()
 const readingRequests = new Map()
@@ -58,6 +61,28 @@ const api = createServer(async (request, response) => {
   }
 
   if (pathname === '/auth/request' && request.method === 'POST') {
+    const {email} = await json(request)
+    if (email === 'legacy@example.test') return send(200, {success: true})
+    const id = randomUUID()
+    magicLinkRequests.set(id, {email, attempts: 0})
+    return send(200, {success: true, resend: {id, waitSeconds: 60, expiresInSeconds: 900}})
+  }
+
+  if (pathname === '/auth/resend' && request.method === 'POST') {
+    const body = await json(request)
+    const state = magicLinkRequests.get(body.id)
+    if (!state || Object.keys(body).length !== 1 || !request.headers['x-ple-audit-signature'] || !request.headers['x-request-id']) {
+      return send(400, {success: false})
+    }
+    state.attempts++
+    if (state.email === 'unavailable@example.test') return send(503, {success: false})
+    if (state.attempts === 1 && state.email === 'rate@example.test') {
+      return send(429, {success: false, retryAfterSeconds: 15})
+    }
+    if (state.attempts === 1 && state.email === 'text@example.test') {
+      response.writeHead(429, {'Content-Type': 'text/plain', 'Retry-After': '15'})
+      return response.end('Too many requests')
+    }
     return send(200, {success: true})
   }
 
