@@ -10,6 +10,7 @@ import {
   getMyDeclarationURL,
   getMyDeclarationsURL,
   getMyTelemetrySourceURL,
+  getMissingPointsReturnURL,
   getNewExploitationURL,
   getPointPrelevementURL,
   getPointsPrelevementURL,
@@ -60,4 +61,14 @@ test('getNewExploitationURL encode les paramètres optionnels', t => {
     getNewExploitationURL({pointId: 'point id', usage: '2A'}),
     '/exploitations/new?pointId=point+id&usage=2A'
   )
+})
+
+test('le retour vers les points sans déclaration conserve les filtres et la page de départ', t => {
+  const path = '/tableau-de-bord/points-sans-declaration'
+  const context = path + '?zoneId=test&periodType=month&period=2026-10&q=Moulin+%26+Fils&usageId=irrigation&page=3&pageSize=25'
+  t.is(getMissingPointsReturnURL(context), context)
+  t.is(getMissingPointsReturnURL(path), path)
+  t.is(getMissingPointsReturnURL(context + '&other=ignore'), context)
+  t.is(getMissingPointsReturnURL('/points-prelevement'), null)
+  t.is(getMissingPointsReturnURL(undefined), null)
 })

@@ -101,3 +101,9 @@ export const loadDashboardMap = (options, request) => readDashboard(`map${buildD
 export const loadDashboardPiezometry = (options, request) => readDashboard(`water-resources/piezometry${buildDashboardWaterResourceSearch(options)}`, request)
 export const loadDashboardRiverFlows = (options, request) => readDashboard(`water-resources/flows${buildDashboardWaterResourceSearch(options)}`, request)
 export const loadDashboardPointActors = (pointId, request) => readDashboard(`map/points/${encodeURIComponent(pointId)}/actors`, request)
+
+export function loadDashboardOriginComparison({zoneId, year, flowType}, request) {
+  const parameters = new URLSearchParams({zoneId, flowType})
+  if (year) parameters.set('year', year)
+  return readDashboard(`origin-comparison?${parameters}`, request)
+}

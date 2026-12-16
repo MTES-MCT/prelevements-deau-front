@@ -183,3 +183,28 @@ test('a missing cumulative bucket remains an unfilled gap', t => {
     segment.data.filter(value => Number.isFinite(value)).length === 2
   )))
 })
+
+test('les axes et les infobulles prennent la précision de la grandeur sans modifier les données natives', t => {
+  const values = [12.345678901234, 17.890123456789]
+  const samples = values.map((value, i) => ({
+    timestamp: new Date(2026, 0, i + 1), date: `2026-01-0${i + 1}`, values: [value, value]
+  }))
+  const parameterMap = new Map([
+    ['volume:PRELEVEMENT', {metricTypeCode: 'volume', parameterLabel: 'Volume prélevé', valueType: 'cumulative', unit: 'm³', precision: 15, frequency: '1 day'}],
+    ['débit:PRELEVEMENT', {metricTypeCode: 'débit', parameterLabel: 'Débit prélevé', valueType: 'instantaneous', unit: 'L/s', precision: 15, frequency: '1 day'}]
+  ])
+  let series
+  function Probe() {
+    series = useChartSeries({showChart: true, timelineSamples: samples, visibleSamples: samples, selectedParams: [...parameterMap.keys()], parameterMap}).series
+    return null
+  }
+
+  renderToStaticMarkup(createElement(Probe))
+  const model = buildSeriesModel({series, locale: 'fr-FR', theme, enableDecimation: false})
+  for (const [i, expected] of [['12,3', '17,9'], ['12', '18']].entries()) {
+    const segment = model.segmentSeries.find(item => item.originalId === series[i].id)
+    t.deepEqual(values.map(value => segment.valueFormatter(value)), expected)
+    t.deepEqual(values.map(value => model.yAxis[i].valueFormatter(value)), expected)
+    t.deepEqual(series[i].data.filter(point => !point.synthetic).map(point => point.y), values)
+  }
+})

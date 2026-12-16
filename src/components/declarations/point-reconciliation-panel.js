@@ -16,6 +16,7 @@ import {Dialog, DialogActions, DialogContent, DialogTitle} from '@mui/material'
 import dynamic from 'next/dynamic'
 
 import DeclarationPointsChangeRequestAction from '@/components/declarations/declaration-points-change-request-action.js'
+import NativeSeriesLabel, {getNativeSeriesLabel} from '@/components/declarations/native-series-label.js'
 import DeferredRender from '@/components/ui/deferred-render.js'
 import {
   POINT_ASSOCIATION_ORIGINS,
@@ -23,6 +24,7 @@ import {
 } from '@/lib/chunk-point-associations.js'
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
+import {getDeclarationVolumeLabel} from '@/lib/declaration-volume-label.js'
 import {getCountingCodeLabel, withCountingCode} from '@/lib/exploitation-identity.js'
 import {
   getDeclarationMapPoints,
@@ -39,7 +41,6 @@ import {
   getUsageTextColor
 } from '@/lib/water-uses.js'
 import {reconcileDeclarationChunkAction} from '@/server/actions/declarations.js'
-import {formatNumber} from '@/utils/number.js'
 
 const DynamicPointReconciliationMap = dynamic(
   () => import('@/components/declarations/point-reconciliation-map.js'),
@@ -141,22 +142,6 @@ function formatRemainingAssociationTitle(remainingCount) {
   return `${remainingCount} point${remainingCount > 1 ? 's' : ''} restant${remainingCount > 1 ? 's' : ''} à associer`
 }
 
-function getChunkVolumeLabel(chunk) {
-  const withdrawn = chunk?.metadata?.totalWaterVolumeWithdrawn
-  const discharged = chunk?.metadata?.totalWaterVolumeDischarged
-  const parts = []
-
-  if (typeof withdrawn === 'number' && withdrawn > 0) {
-    parts.push(`${formatNumber(withdrawn)} m³ prélevés`)
-  }
-
-  if (typeof discharged === 'number' && discharged > 0) {
-    parts.push(`${formatNumber(discharged)} m³ rejetés`)
-  }
-
-  return parts.join(' • ')
-}
-
 const ChunkStatusBadge = ({matched}) => (
   <span className={`inline-flex whitespace-nowrap border px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase leading-none ${matched ? 'border-transparent bg-[#e6f4ea] text-[#18753c]' : 'border-[#ce614a] bg-[#fff4f0] text-[#8d533e]'}`}>
     {matched ? 'Associé' : 'À associer'}
@@ -201,8 +186,11 @@ function getAssociationLabel({chunk, isSelected}) {
 }
 
 function getChunkSearchText(chunk, index) {
+  const series = getNativeSeriesLabel(chunk)
   return normalizeSearchValue([
     getChunkTitle(chunk, index),
+    series?.label,
+    series?.sharedLabel,
     getRawPointName(chunk),
     getChunkPointName(chunk),
     getChunkPreleveurLabel(chunk),
@@ -329,7 +317,9 @@ const ChunkListItem = ({
 }) => {
   const matched = isChunkMatched(chunk)
   const chunkTitle = getChunkTitle(chunk, index)
-  const volumeLabel = getChunkVolumeLabel(chunk)
+  const series = getNativeSeriesLabel(chunk)
+  const redundantAssociation = series?.label && !showStatus && !canChangeChunkPointAssociation(chunk) && chunkTitle === getChunkPointName(chunk)
+  const volumeLabel = getDeclarationVolumeLabel(chunk, ' • ')
   const preleveurLabel = getChunkPreleveurLabel(chunk)
   const usageLabel = formatUsageReference(chunk.usage)
   const flowTypeLabel = chunk.flowType ? getPointFlowTypeLabel(chunk.flowType) : null
@@ -379,7 +369,7 @@ const ChunkListItem = ({
       data-chunk-list-item='true'
       role='button'
       tabIndex={0}
-      aria-label={`Sélectionner ${chunkTitle}`}
+      aria-label={[`Sélectionner ${chunkTitle}`, series?.label, series?.sharedLabel].filter(Boolean).join(' — ')}
       aria-pressed={isSelected}
       onClick={onSelect}
       onKeyDown={handleKeyDown}
@@ -396,12 +386,15 @@ const ChunkListItem = ({
               </span>
             )}
           </div>
-          <div
-            className={matched ? 'truncate text-xs text-[#18753c]' : 'truncate text-xs text-gray-600'}
-            title={matched ? getChunkPointName(chunk) : undefined}
-          >
-            {getAssociationLabel({chunk, isSelected})}
-          </div>
+          <NativeSeriesLabel series={series} />
+          {!redundantAssociation && (
+            <div
+              className={matched ? 'truncate text-xs text-[#18753c]' : 'truncate text-xs text-gray-600'}
+              title={matched ? getChunkPointName(chunk) : undefined}
+            >
+              {getAssociationLabel({chunk, isSelected})}
+            </div>
+          )}
 
           {preleveurLabel && (
             <div className='mt-1 truncate text-xs font-medium text-gray-700' title={preleveurLabel}>

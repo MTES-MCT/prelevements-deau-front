@@ -28,6 +28,10 @@ export const sourceStateLabels = {
     label: 'Traitement en cours',
     severity: 'info'
   },
+  WITHDRAWN: {
+    label: 'Déclaration supprimée',
+    severity: 'info'
+  },
   FAILED: {
     label: 'Traitement en erreur',
     severity: 'error'
@@ -86,19 +90,29 @@ export function isMeterTelemetrySource(source) {
   return source?.type === 'API' && source?.metadata?.calculationStrategy === 'METER'
 }
 
+export function isImportedDnDeclaration(declaration, source = declaration?.source) {
+  return declaration?.importSourceId?.startsWith('reunion:DN:') || source?.metadata?.provenance === 'DN'
+}
+
+export function isEmptyDnDeclaration(declaration, source = declaration?.source) {
+  if (!isImportedDnDeclaration(declaration, source)) return false
+  // Historical measurements are paged. An empty preview can still have values on the server.
+  const chunks = source?.chunks ?? []
+  return (source?._count?.chunks ?? chunks.length) === chunks.length
+    && chunks.every(chunk => chunk._count?.chunkValues === 0)
+}
+
 export function getDeclarationAdminCapabilities(source, role) {
   const canManage = role === 'ADMIN' && Boolean(source?.declaration?.id)
     && source?.readOnly !== true && !isMeterTelemetrySource(source)
-  const historicalDn = source?.declaration?.importSourceId?.startsWith('reunion:DN:')
-    || (source?.metadata?.provenance === 'DN' && source?.metadata?.historicalAccepted === true)
+  const historicalDn = isImportedDnDeclaration(source?.declaration, source)
   return {
-    canDelete: canManage && source?.canDelete !== false,
-    canReplay: canManage && !historicalDn && source?.canReplay !== false && (source.declaration.files?.length ?? 0) > 0
+    canReplay: canManage && !source.declaration.withdrawnAt && source.declaration.processingStatus !== 'WITHDRAWN' && !historicalDn && source?.canReplay !== false && (source.declaration.files?.length ?? 0) > 0
   }
 }
 
 export function isPointReconciliationRelevant(declaration, source = declaration?.source) {
-  return source?.type === 'DECLARATION' && declaration?.dataSourceType === 'SPREADSHEET'
+  return source?.type === 'DECLARATION' && declaration?.dataSourceType === 'SPREADSHEET' && !isEmptyDnDeclaration(declaration, source)
 }
 
 export function shouldLoadAvailablePointsForDeclaration({currentRole, declaration, source}) {
@@ -169,6 +183,7 @@ export function getDeclarationEntryKind(declaration, source = declaration?.sourc
 
 export function getDeclarationProcessingStatus(declaration, source = declaration?.source) {
   const processingStatus = declaration?.processingStatus
+  if (declaration?.withdrawnAt || processingStatus === 'WITHDRAWN') return 'WITHDRAWN'
 
   // The source may still describe a previous attempt, or a failed preparation.
   if (processingStatus === 'FAILED') {
@@ -244,6 +259,8 @@ export function getQuickDeclarationEntriesCount(source) {
     return sum + chunk.chunkValues.filter(value => isIndex ? isDeclaredIndexValue(value) : value.valueKind !== 'COMPUTED').length
   }, 0)
 }
+
+export const WITHDRAWAL_PREVIEW_TIMEOUT_MS = 45_000
 
 export function isOnlineDeclaration(declaration, source = declaration?.source) {
   return declaration?.dataSourceType === 'MANUAL'

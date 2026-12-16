@@ -5,6 +5,7 @@ import {Alert} from '@codegouvfr/react-dsfr/Alert'
 
 import QuickReadingChart from '@/components/declarations/quick-reading-chart.js'
 import TelemetryReadings from '@/components/declarations/telemetry-reading-chart.js'
+import NativeSeriesLabel, {getNativeSeriesLabel} from '@/components/declarations/native-series-label.js'
 import NativeValuesPreview from '@/components/declarations/native-values-preview.js'
 import {campaignResponseHref} from '@/lib/campaigns.js'
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
@@ -300,7 +301,7 @@ function getDeclarationDetailTypeLabel(declaration, source) {
   return simplifyDeclarationTypeLabel(getDeclarationTypeLabel(declarationCode, declarationType))
 }
 
-function getFirstColumnDetails({declaration, flowType, metricType, source}) {
+function getFirstColumnDetails({declaration, flowType, metricType, source, series}) {
   if (source?.type === 'API') {
     return []
   }
@@ -312,7 +313,7 @@ function getFirstColumnDetails({declaration, flowType, metricType, source}) {
   return [
     getSourceConnectorLabel(source),
     getDeclarationDetailTypeLabel(declaration, source),
-    metricTypeLabel
+    series?.label ? null : metricTypeLabel
   ].filter(Boolean)
 }
 
@@ -688,6 +689,19 @@ const ValuesPreview = ({chunk, source}) => {
   )
 }
 
+const NativeSeriesNotes = ({metadata}) => {
+  const pointNote = typeof metadata.operatingRemark === 'string' && metadata.operatingRemark.trim()
+  const seriesNote = typeof metadata.commentaire === 'string' && metadata.commentaire.trim()
+  if (!pointNote && !seriesNote) return null
+
+  return (
+    <div className='mt-2 text-sm whitespace-pre-line break-words'>
+      {pointNote && <div><span className='font-medium'>Fonctionnement du point</span> · {pointNote}</div>}
+      {seriesNote && seriesNote !== pointNote && <div><span className='font-medium'>Commentaire sur la série</span> · {seriesNote}</div>}
+    </div>
+  )
+}
+
 const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = false, source}) => {
   const chunks = source?.chunks ?? []
   const isTelemetry = isTelemetrySource(source, declaration ?? source?.declaration)
@@ -780,10 +794,12 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
             usageLabel,
             valueLabel
           } = getChunkDisplayContext(chunk, source)
+          const series = getNativeSeriesLabel(chunk)
           const firstColumnDetails = getFirstColumnDetails({
             declaration,
             flowType,
             metricType,
+            series,
             source
           })
 
@@ -796,6 +812,7 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
                     preferUsageName={preferUsageName}
                     source={source}
                   />
+                  <NativeSeriesLabel series={series} />
                   {firstColumnDetails.map(detail => (
                     <p key={detail} className='fr-text--sm fr-mb-0'>
                       {detail}
@@ -828,7 +845,12 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
                 </div>
               </div>
 
-              {chunk.metadata?.nativeTemporal ? <NativeValuesPreview key={`${chunk.id}-${chunk.updatedAt || ''}`} sourceId={source.id} chunkId={chunk.id} /> : shouldShowValuesPreview(chunk, source) && (
+              {chunk.metadata?.nativeTemporal ? (
+                <>
+                  <NativeSeriesNotes metadata={chunk.metadata} />
+                  <NativeValuesPreview key={`${chunk.id}-${chunk.updatedAt || ''}`} sourceId={source.id} chunk={chunk} />
+                </>
+              ) : shouldShowValuesPreview(chunk, source) && (
                 <ValuesPreview chunk={chunk} source={source} />
               )}
             </article>

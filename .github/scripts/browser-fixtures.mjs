@@ -36,6 +36,7 @@ const meterRequests = new Map()
 const refreshedMeters = new Set()
 const readingRequests = new Map()
 const syntheticExports = new Map()
+const pendingExportHistories = new Map()
 // Dedicated months isolate the stale-snapshot scenario across browser engines.
 const staleStatsMonths = new Set(['2026-01', '2026-02', '2026-03'])
 const staleStatsRequests = new Map()
@@ -149,9 +150,11 @@ const api = createServer(async (request, response) => {
 
   if (pathname === '/api/campaigns/summary') return send(200, {success: true, data: {hasCampaigns: false, items: []}})
 
+  const annualExport = meterRole && (meterRole === 'ADMIN' || request.headers.authorization.includes('-annual-'))
+  const standardExport = ['ADMIN', 'INSTRUCTOR'].includes(meterRole) && !request.headers.authorization.includes('-annual-only-')
   if (pathname === '/info' || pathname === '/api/info') {
     return send(200, {
-      role: meterRole || 'INSTRUCTOR', permissions: ['zone.export', ...(['ADMIN', 'INSTRUCTOR'].includes(meterRole) ? ['export.volumes'] : [])], user: {id: zoneId, email: 'test@example.test'},
+      role: meterRole || 'INSTRUCTOR', permissions: ['zone.export', ...(standardExport ? ['export.volumes'] : []), ...(annualExport ? ['export.agence-eau'] : [])], user: {id: zoneId, email: 'test@example.test'},
       expiresAt: new Date(Date.now() + 3_600_000).toISOString()
     })
   }
@@ -179,21 +182,76 @@ const api = createServer(async (request, response) => {
   }
 
   if (meterRole && pathname === '/api/exports/options') {
-    return send(200, {canExportMeterReadings: meterRole === 'ADMIN', usages: [], zones: [], sandreZones: [], waterBodyTypes: []})
+    return send(200, {
+      canExportMeterReadings: meterRole === 'ADMIN', usages: [], sandreZones: [], waterBodyTypes: [],
+      zones: standardExport ? [{id: targetId, type: 'SAGE', name: 'Zone de l’export classique'}] : [],
+      ...(annualExport && {agency: {
+        years: [2027, 2026, 2025], currentYear: 2027, defaultYear: 2026,
+        yearsByZone: {[zoneId]: [2025], [streamId]: [2027, 2026]},
+        zones: [
+          {id: zoneId, type: 'SAGE', name: 'Zone Agence de test'},
+          {id: streamId, type: 'SAGE', name: 'Zone Agence récente'},
+          {id: sourceId, type: 'SAGE', name: 'Zone Agence vide'}
+        ]
+      }})
+    })
+  }
+
+  if (meterRole && pathname === '/api/exports/glossary') {
+    if (!standardExport && !annualExport) return send(403, {message: 'Droits insuffisants'})
+    const glossaries = {}
+    if (standardExport) {
+      glossaries.volumes = [{name: 'Données', fields: [{name: 'Type de mesure', description: 'Nature de la mesure enregistrée.'}]}]
+      if (meterRole === 'ADMIN') {
+        glossaries.volumes.push({name: 'Index des compteurs', fields: [{name: 'ID du relevé', description: 'Identifiant du relevé physique.'}]})
+      }
+    }
+
+    if (annualExport) {
+      glossaries['agence-eau'] = [
+        {name: 'Tout le classeur', fields: [{name: 'Année de campagne', description: 'Année de fin de la campagne.'}]},
+        {name: 'Préleveurs', fields: [{name: 'SIRET', description: 'Identifiant de l’établissement.'}]},
+        {name: 'Compteurs', fields: [
+          {name: 'Index de fin (m³)', description: 'Dernier index de la campagne.'},
+          {name: 'Volume de campagne (m³)', description: 'Volume prélevé pendant la campagne.'}
+        ]},
+        {name: 'Points de prélèvement', fields: [{name: 'Code INSEE', description: 'Code de la commune du point.'}]}
+      ]
+    }
+
+    return send(200, glossaries)
   }
 
   if (meterRole && pathname === '/api/exports') {
-    const items = syntheticExports.get(request.headers.authorization) ?? []
+    const token = request.headers.authorization
+    const items = syntheticExports.get(token) ?? []
     if (request.method === 'POST') {
       const parts = []
       for await (const part of request) parts.push(part)
       const filters = JSON.parse(Buffer.concat(parts).toString())
+      if (filters.kind === 'agence-eau' ? !annualExport : !standardExport) return send(403, {message: 'Droits insuffisants'})
       if (filters.includeMeterReadings && meterRole !== 'ADMIN') return send(403, {message: 'Droits insuffisants'})
+      if (token.includes('-annual-only-invalid-') && filters.onlyWithAgencyPointId) {
+        return send(400, {message: 'Aucun point avec identifiant Agence pour cette campagne.'})
+      }
       const item = {id: `synthetic-export-${items.length}`, status: 'COMPLETED', rowCount: 2, fileName: 'export-synthetique.xlsx', createdAt: new Date().toISOString(), filters}
-      syntheticExports.set(request.headers.authorization, [item, ...items])
-      return send(201, item)
+      syntheticExports.set(token, [item, ...items])
+      pendingExportHistories.get(token)?.()
+      if (token.includes('-annual-only-deferred-')) {
+        return send(202, {...item, status: 'PENDING', fileName: null, rowCount: null})
+      }
+
+      return send(202, item)
     }
 
+    // Keep an old snapshot outstanding until the first creation.
+    if (token.includes('-annual-only-deferred-') && !items.length) {
+      await new Promise(resolve => {
+        pendingExportHistories.set(token, resolve)
+        response.once('close', resolve)
+      })
+      pendingExportHistories.delete(token)
+    }
     return send(200, {items})
   }
 

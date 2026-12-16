@@ -41,9 +41,25 @@ test('deux comptages du même PP gardent index, saisies et payloads indépendant
   await expect(second).toHaveValue('')
   await first.press('Enter')
   await expect(second).toBeFocused()
+  const releasePreview = Promise.withResolvers()
+  const path = `${frontUrl}/mes-declarations/new`
+  const isSecondPreview = request => request.headers()['next-action']
+    && request.postDataJSON()?.[0]?.entries?.length === 2
+  await page.route(path, async route => {
+    if (isSecondPreview(route.request())) await releasePreview.promise
+    await route.fallback()
+  })
+  const pendingPreview = page.waitForRequest(request => request.url() === path && isSecondPreview(request))
   await second.fill('940')
-  await page.getByRole('button', {name: 'Soumettre 2 relevés', exact: true}).click()
   const review = page.getByRole('dialog', {name: 'Vérifiez votre déclaration'})
+  try {
+    await pendingPreview
+    await expect(page.getByText(/^Vérification(?: des volumes)? en cours/)).toHaveCount(0)
+    await page.getByRole('button', {name: 'Soumettre 2 relevés', exact: true}).click()
+    await expect(review.getByRole('button', {name: 'Confirmer la déclaration'})).toBeDisabled()
+  } finally {
+    releasePreview.resolve()
+  }
   await expect(review.getByRole('region', {name: /Code comptage : 001/}).getByRole('heading', {level: 3})).toContainText('001')
   await expect(review.getByRole('region', {name: /Code comptage : 002/}).getByRole('heading', {level: 3})).toContainText('002')
   await review.getByRole('button', {name: 'Confirmer la déclaration'}).click()
@@ -62,12 +78,22 @@ test('deux comptages du même PP gardent index, saisies et payloads indépendant
   await calendar.getByRole('button', {name: '1', exact: true}).first().click()
   await calendar.getByRole('button', {name: '21', exact: true}).click()
   await calendar.getByRole('button', {name: 'Valider', exact: true}).click()
+  const firstVolume = page.getByRole('textbox', {name: 'Volume (m³) — Point partagé — Code comptage : 001', exact: true})
+  const secondVolume = page.getByRole('textbox', {name: 'Volume (m³) — Point partagé — Code comptage : 002', exact: true})
+  await expect(firstVolume).toHaveValue('')
+  await expect(secondVolume).toHaveValue('')
+  await firstVolume.fill('20')
+  await secondVolume.fill('40')
   await page.getByRole('button', {name: 'Soumettre 2 volumes', exact: true}).click()
   await review.getByRole('button', {name: 'Confirmer la déclaration'}).click()
   await expect.poll(async () => (await getRequests(context, apiToken)).filter(request => request.path === '/api/declarations/quick').length).toBe(2)
   writes = await getRequests(context, apiToken)
   expect(writes.at(-2).path).toBe('/api/declarations/quick/preview')
   expect(writes.at(-2).body.entries).toEqual(writes.at(-1).body.entries)
+  expect(writes.at(-1).body.entries).toMatchObject([
+    {exploitationId: countingIds.first, value: 20},
+    {exploitationId: countingIds.second, value: 40}
+  ])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
   await page.screenshot({path: testInfo.outputPath('comptages-distincts.png'), animations: 'disabled'})
 })

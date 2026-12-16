@@ -14,7 +14,8 @@ function buildSourcesSearch({
   pointsToAssociate,
   startDate,
   statuses = [],
-  types
+  types,
+  verificationStatuses
 } = {}) {
   const searchParams = new URLSearchParams({view: 'summary'})
   const filteredStatuses = Array.isArray(statuses)
@@ -33,7 +34,8 @@ function buildSourcesSearch({
     pageSize,
     pointsToAssociate,
     startDate,
-    types
+    types,
+    verificationStatuses
   }
 
   for (const [key, value] of Object.entries(values)) {

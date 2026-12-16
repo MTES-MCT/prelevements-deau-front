@@ -8,7 +8,7 @@ import {useRouter} from 'next/navigation'
 
 import PointReconciliationPanel from '@/components/declarations/point-reconciliation-panel.js'
 import SourceDataDetails from '@/components/declarations/source-data-details.js'
-import {getDeclarationProcessingStatus, isDeclarationTreatmentPending, isPointReconciliationRelevant, sourceStateLabels} from '@/lib/declaration.js'
+import {getDeclarationProcessingStatus, isDeclarationTreatmentPending, isEmptyDnDeclaration, isPointReconciliationRelevant, sourceStateLabels} from '@/lib/declaration.js'
 import {isNativeDeclaration} from '@/lib/native-declaration.js'
 
 const REFRESH_INTERVAL = 3000
@@ -57,6 +57,7 @@ const DeclarationDetails = ({
   const processingStatus = getDeclarationProcessingStatus(declaration, source)
   const isPending = isDeclarationTreatmentPending(declaration, source)
   const hasFailed = processingStatus === 'FAILED'
+  const unverified = isInstructor && ['NON_VERIFIE', 'A_CLARIFIER'].includes(declaration?.verificationStatus)
   const canReconcilePoints = typeof canReconcile === 'boolean'
     ? canReconcile
     : !isInstructor
@@ -86,6 +87,8 @@ const DeclarationDetails = ({
 
   if (isPending || hasFailed) {
     content = <ProcessingState status={processingStatus} />
+  } else if (isEmptyDnDeclaration(declaration, source)) {
+    return <Alert className='fr-mb-4w' severity='info' title='Aucune mesure exploitable' />
   } else if (showReconciliation) {
     content = (
       <PointReconciliationPanel
@@ -100,6 +103,11 @@ const DeclarationDetails = ({
 
   return (
     <div className='fr-mb-4w'>
+      {unverified && !isPending && !hasFailed && (
+        <p className='fr-text--sm fr-mb-2w'>
+          {declaration.verificationStatus === 'A_CLARIFIER' ? 'Données à clarifier' : 'Données non vérifiées'}
+        </p>
+      )}
       {content}
       {isNativeDeclaration(source) && showReconciliation && !isPending && !hasFailed && <SourceDataDetails currentRole={currentRole} declaration={declaration} preferUsageName={preferUsageName} source={source} />}
     </div>

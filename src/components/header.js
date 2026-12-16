@@ -9,6 +9,7 @@ import {usePathname} from 'next/navigation'
 import HeaderDropdownMenu from '@/components/admin/header-dropdown-menu.js'
 import {useAuth} from '@/contexts/auth-context.js'
 import {getPreleveurProfileLabel} from '@/lib/preleveur-profiles.js'
+import {hasRequiredZonePermissions} from '@/lib/zone-permissions.js'
 import {getCampaignSummaryAction} from '@/server/actions/campaigns.js'
 
 const ROLE_LABELS = {
@@ -61,7 +62,7 @@ const NAV_ITEMS = [
     },
     text: 'Déclarations',
     roles: ['INSTRUCTOR', 'ADMIN'],
-    permission: 'declaration.list'
+    permissions: ['declaration.list']
   },
   {
     linkProps: {
@@ -70,7 +71,7 @@ const NAV_ITEMS = [
     },
     text: 'Points de prélèvements',
     roles: ['DECLARANT', 'INSTRUCTOR', 'ADMIN'],
-    permission: 'pp.map.read'
+    permissions: ['pp.map.read']
   },
   {
     linkProps: {
@@ -79,7 +80,7 @@ const NAV_ITEMS = [
     },
     text: 'Déclarants',
     roles: ['INSTRUCTOR', 'ADMIN'],
-    permission: 'declarant.list'
+    permissions: ['declarant.list']
   },
   {
     linkProps: {
@@ -97,7 +98,7 @@ const NAV_ITEMS = [
     },
     text: 'Mes zones',
     roles: ['INSTRUCTOR', 'ADMIN'],
-    permission: 'zone.detail.read'
+    permissions: ['zone.detail.read']
   },
   {
     linkProps: {
@@ -106,7 +107,7 @@ const NAV_ITEMS = [
     },
     text: 'Exports',
     roles: ['INSTRUCTOR', 'ADMIN'],
-    permission: 'export.volumes'
+    permissions: ['export.volumes', 'export.agence-eau']
   }
 ]
 
@@ -182,7 +183,7 @@ const HeaderComponent = () => {
         return false
       }
 
-      if (item.permission && user?.role !== 'DECLARANT' && !user?.permissions?.includes(item.permission)) {
+      if (user?.role !== 'DECLARANT' && !hasRequiredZonePermissions(user?.permissions, item.permissions)) {
         return false
       }
 

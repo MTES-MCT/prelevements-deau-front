@@ -79,13 +79,9 @@ const ReplayableDeclarationActions = ({
 }) => (
   <div className='flex max-w-xs flex-col items-end gap-2'>
     <ReplayableDeclarationDownloads declaration={declaration} />
-    <DeclarationAdminActions
-      canReplay={getDeclarationAdminCapabilities({declaration}, 'ADMIN').canReplay}
-      declarationCode={declaration.code}
-      declarationId={declaration.id}
-      redirectOnDelete={false}
-      onSuccess={onSuccess}
-    />
+    {getDeclarationAdminCapabilities({declaration}, 'ADMIN').canReplay && (
+      <DeclarationAdminActions declarationCode={declaration.code} declarationId={declaration.id} onSuccess={onSuccess} />
+    )}
   </div>
 )
 

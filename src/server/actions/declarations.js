@@ -4,6 +4,9 @@ import {createValidationError} from '@/lib/action-errors.js'
 
 import {revalidatePath} from 'next/cache'
 
+import {REUNION_FILE_TYPES} from '@/lib/native-declaration.js'
+import {checkReunionFile} from '@/lib/declaration-file-report.js'
+import {WITHDRAWAL_PREVIEW_TIMEOUT_MS} from '@/lib/declaration.js'
 import {buildDeclarationFeedSearchParams} from '@/lib/declaration-feed.js'
 import {fetchJSON, withErrorHandling} from '@/server/api-wrapper.js'
 import {cachePerRequest} from '@/server/request-cache.js'
@@ -23,6 +26,25 @@ const getCachedDeclaration = cachePerRequest(async declarationId => withErrorHan
 
   return fetchJSON(`api/declarations/${declarationId}`)
 }))
+
+export async function validateDeclarationFileAction(type, file) {
+  return withErrorHandling(async () => {
+    if (!REUNION_FILE_TYPES.has(type) || !(file instanceof File)) {
+      throw createValidationError('Fichier ou format de déclaration incorrect.')
+    }
+    const error = checkReunionFile(file)
+    if (error) return error
+
+    const body = new FormData()
+    body.append('type', type)
+    body.append('files', file)
+    body.append('fileTypes', type)
+    const result = await fetchJSON('api/declarations/validate-files', {method: 'POST', body})
+    const report = result?.data?.files?.[0]?.validationReport
+    if (!result?.success || !Array.isArray(report?.errors)) throw {code: 'INVALID_RESPONSE'}
+    return report
+  }, {forbiddenOnAccessDenied: false})
+}
 
 export async function createDeclarationAction({
   type,
@@ -298,29 +320,20 @@ function normalizeDeclarationActionInput(input) {
   }
 }
 
-export async function deleteDeclarationAction(input) {
+export async function previewDeclarationWithdrawalAction(declarationId) {
+  const signal = AbortSignal.timeout(WITHDRAWAL_PREVIEW_TIMEOUT_MS)
+  const result = await withErrorHandling(() => fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}/withdrawal/preview`, {
+    method: 'POST', body: {}, signal
+  }), {forbiddenOnAccessDenied: false})
+  return !result.success && signal.aborted ? {...result, code: 504} : result
+}
+
+export async function withdrawDeclarationAction(declarationId, previewToken) {
   return withErrorHandling(async () => {
-    const {declarationId, sourceId} = normalizeDeclarationActionInput(input)
-
-    if (!declarationId) {
-      throw createValidationError('declarationId est requis.')
-    }
-
-    const data = await fetchJSON(`api/admin/declarations/${declarationId}`, {
-      method: 'DELETE'
-    })
-
-    revalidatePath('/declarations')
-    revalidatePath('/declarations/me')
-    revalidatePath('/mes-declarations')
-    revalidatePath(`/declarations/${declarationId}`)
-    revalidatePath(`/mes-declarations/${declarationId}`)
-    if (sourceId) {
-      revalidatePath(`/declarations/${sourceId}`)
-    }
-
+    const data = await fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}`, {method: 'DELETE', body: {previewToken}})
+    await revalidateDeclarationPaths(declarationId)
     return data
-  })
+  }, {forbiddenOnAccessDenied: false})
 }
 
 export async function replayDeclarationAction(input) {
@@ -377,4 +390,16 @@ export async function revalidateDeclarationPaths(declarationId) {
     revalidatePath(`/declarations/${declarationId}`)
     revalidatePath(`/mes-declarations/${declarationId}`)
   }
+}
+
+export async function verifyDeclarationAction({declarationId, sourceId, action, revision, note}) {
+  return withErrorHandling(async () => {
+    const response = await fetchJSON(`api/declarations/${encodeURIComponent(declarationId)}/verification`, {
+      method: 'POST',
+      body: {action, revision, note: note?.trim() || undefined}
+    })
+    await revalidateDeclarationPaths(declarationId)
+    revalidatePath(`/declarations/${encodeURIComponent(sourceId)}`)
+    return response
+  }, {forbiddenOnAccessDenied: false})
 }

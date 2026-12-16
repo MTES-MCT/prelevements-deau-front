@@ -1,7 +1,7 @@
 'use client'
 
 import {
-  useCallback, useEffect, useMemo, useState, useSyncExternalStore
+  useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 } from 'react'
 
 import Alert from '@codegouvfr/react-dsfr/Alert'
@@ -9,11 +9,16 @@ import {Badge} from '@codegouvfr/react-dsfr/Badge'
 import Button from '@codegouvfr/react-dsfr/Button'
 import Checkbox from '@codegouvfr/react-dsfr/Checkbox'
 import Input from '@codegouvfr/react-dsfr/Input'
+import {Tab, Tabs} from '@mui/material'
+import {useSearchParams} from 'next/navigation'
 
+import AgencyExportForm from '@/components/export/agency-export-form.js'
+import ExportFormHeader from '@/components/export/export-form-header.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
 import {ZONE_ICONS} from '@/components/zones/zone-icons.js'
 import {zoneTypePresentations} from '@/components/zones/zone-types.js'
 import {
+  agencyCampaignPeriod,
   buildSandreZoneOptions,
   getSandreZoneFilterLabels
 } from '@/lib/data-export-filters.js'
@@ -25,6 +30,8 @@ import {
 } from '@/server/actions/exports.js'
 
 const REFRESH_INTERVAL_MS = 4000
+const SUBMITTING_ID = 'submitting'
+const isRunningExport = item => ['PENDING', 'PROCESSING'].includes(item.status)
 const subscribeToHydration = () => () => {}
 const getClientSnapshot = () => true
 const getServerSnapshot = () => false
@@ -206,6 +213,11 @@ function formatDateTime(value) {
 }
 
 function formatDateRange(filters = {}) {
+  if (filters.kind === 'agence-eau') {
+    const scope = filters.onlyWithAgencyPointId ? ' · Points avec identifiant Agence de l’eau uniquement' : ''
+    return `Campagne ${filters.year} · ${agencyCampaignPeriod(filters.year)}${scope}`
+  }
+
   if (!filters.startDate && !filters.endDate) {
     return 'Période non renseignée'
   }
@@ -220,7 +232,8 @@ function formatDateRange(filters = {}) {
 function formatExportCount(exportItem) {
   if (exportItem.status === 'COMPLETED') {
     const rowCount = exportItem.rowCount ?? 0
-    return `${rowCount} ligne${rowCount === 1 ? '' : 's'}`
+    const unit = exportItem.filters?.kind === 'agence-eau' ? 'compteur' : 'ligne'
+    return `${rowCount} ${unit}${rowCount === 1 ? '' : 's'}`
   }
 
   return 'Nombre de lignes à venir'
@@ -256,6 +269,13 @@ function formatSelectedFilterLabels(labels) {
 function buildExportFilterSummary(item, optionLabelMaps) {
   const usageIds = getArrayFilter(item.filters, 'usageIds')
   const zoneIds = getArrayFilter(item.filters, 'zoneIds')
+  if (item.filters?.kind === 'agence-eau') {
+    return [{
+      label: 'Zones',
+      value: zoneIds.length > 0 ? formatSelectedFilterValues(zoneIds, optionLabelMaps.agencyZone) : 'Toutes les zones accessibles'
+    }]
+  }
+
   const waterBodyTypes = getArrayFilter(item.filters, 'waterBodyTypes')
   const sandreZoneLabels = getSandreZoneFilterLabels(item.filters, optionLabelMaps.sandreZone)
 
@@ -312,7 +332,8 @@ const ExportGenerationFeedback = ({
     return null
   }
 
-  const runningCount = items.filter(item => ['PENDING', 'PROCESSING'].includes(item.status)).length
+  const runningCount = items.filter(isRunningExport).length
+  const sending = items.some(item => item.status === 'SUBMITTING')
 
   return (
     <aside
@@ -324,11 +345,13 @@ const ExportGenerationFeedback = ({
       <div className='flex items-start justify-between gap-3 border-b border-gray-200 px-4 py-3'>
         <div>
           <p className='fr-mb-0 font-semibold text-gray-900'>Suivi des exports</p>
-          <p className='fr-text--xs fr-mb-0 text-gray-600'>
-            {runningCount > 0
-              ? `${runningCount} fichier${runningCount > 1 ? 's' : ''} en préparation`
-              : 'Tous les traitements sont terminés'}
-          </p>
+          {!sending && (
+            <p className='fr-text--xs fr-mb-0 text-gray-600'>
+              {runningCount > 0
+                ? `${runningCount} fichier${runningCount > 1 ? 's' : ''} en préparation`
+                : 'Tous les traitements sont terminés'}
+            </p>
+          )}
         </div>
 
         <button
@@ -341,13 +364,17 @@ const ExportGenerationFeedback = ({
 
       <div className='max-h-[min(60vh,28rem)] overflow-y-auto'>
         {items.map(item => {
-          const isRunning = ['PENDING', 'PROCESSING'].includes(item.status)
+          const isRunning = isRunningExport(item)
+          const isSending = item.status === 'SUBMITTING'
           const isCompleted = item.status === 'COMPLETED'
           let title = 'Échec de la génération'
           let description = item.errorMessage || 'Le fichier n’a pas pu être généré.'
           let iconClassName = 'fr-icon-error-warning-line text-[#ce0500]'
 
-          if (isRunning) {
+          if (isSending) {
+            title = 'Envoi de la demande…'
+            description = null
+          } else if (isRunning) {
             title = item.status === 'PENDING' ? 'Export en attente' : 'Génération en cours'
             description = 'Le fichier est en cours de préparation.'
           } else if (isCompleted) {
@@ -358,7 +385,7 @@ const ExportGenerationFeedback = ({
 
           return (
             <div key={item.id} className='flex items-start gap-3 border-b border-gray-100 px-4 py-3 last:border-b-0'>
-              {isRunning ? (
+              {isRunning || isSending ? (
                 <span
                   className='mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[#000091] border-t-transparent'
                   aria-hidden='true'
@@ -372,7 +399,7 @@ const ExportGenerationFeedback = ({
 
               <div className='min-w-0 flex-1'>
                 <p className='fr-text--sm fr-mb-0 font-semibold text-gray-900'>{title}</p>
-                <p className='fr-text--xs fr-mb-0 text-gray-700'>{description}</p>
+                {description && <p className='fr-text--xs fr-mb-0 text-gray-700'>{description}</p>}
                 <p className='fr-text--xs fr-mb-0 text-gray-600'>{formatDateRange(item.filters)}</p>
 
                 {isCompleted && (
@@ -418,7 +445,7 @@ const ExportHistoryItem = ({
         <div className='flex flex-col gap-2'>
           <div className='flex flex-wrap items-center gap-2'>
             <h3 className='fr-mb-0 text-base font-bold text-gray-900'>
-              {item.fileName || 'Export de données'}
+              {item.fileName || (item.filters?.kind === 'agence-eau' ? 'Export annuel Agence de l’eau' : 'Export de données')}
             </h3>
             <ExportStatusBadge status={item.status} />
           </div>
@@ -480,12 +507,38 @@ const ExportHistoryItem = ({
   )
 }
 
+const exportTypes = [
+  {value: 'volumes', label: 'Volumes et index déclarés'},
+  {value: 'agence-eau', label: 'Export annuel Agence de l’eau'}
+]
+
+function ExportTypePanel({value, selected, hasTabs, children}) {
+  if (!hasTabs) return children
+
+  return (
+    <div role='tabpanel' id={`export-panel-${value}`} aria-labelledby={`export-tab-${value}`} hidden={value !== selected}>
+      {children}
+    </div>
+  )
+}
+
 const ExportForm = ({
-  options = {},
-  initialExports = []
+  optionsPromise,
+  historyPromise,
+  canExportAgency,
+  canExportVolumes
 }) => {
+  const [optionsResult, setOptionsResult] = useState(null)
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
+  const availableOptions = optionsResult?.success ? optionsResult.data : null
+  const options = availableOptions ?? {}
+  const agency = canExportAgency ? options.agency : null
+  const hasTabs = canExportVolumes && Boolean(agency)
+  const searchParams = useSearchParams()
+  const kind = !canExportVolumes || (agency && searchParams.get('type') === 'agence-eau') ? 'agence-eau' : 'volumes'
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
-  const [exports, setExports] = useState(initialExports)
+  const [exports, setExports] = useState([])
   const [selectedUsageIds, setSelectedUsageIds] = useState([])
   const [selectedZoneIds, setSelectedZoneIds] = useState([])
   const [selectedSandreZoneIds, setSelectedSandreZoneIds] = useState([])
@@ -495,18 +548,47 @@ const ExportForm = ({
   const [endDate, setEndDate] = useState('')
   const [error, setError] = useState(null)
   const [historyError, setHistoryError] = useState(null)
-  const [submitting, setSubmitting] = useState(false)
+  const [submission, setSubmission] = useState(null)
+  const submitting = Boolean(submission)
+  const submitLock = useRef(false)
+  const historyVersion = useRef(0)
   const [downloadingId, setDownloadingId] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
-  const [feedbackExportIds, setFeedbackExportIds] = useState(() =>
-    initialExports
-      .filter(item => ['PENDING', 'PROCESSING'].includes(item.status))
-      .map(item => item.id))
+  const [feedbackExportIds, setFeedbackExportIds] = useState([])
+
+  // Both reads start on the server after authorization. Neither blocks the other.
+  useEffect(() => {
+    let active = true
+    const reject = error => {
+      if (active) setLoadError(error)
+    }
+
+    optionsPromise.then(result => {
+      if (active) setOptionsResult(result)
+    }, reject)
+    historyPromise.then(result => {
+      if (!active || historyVersion.current !== 0) return
+      setHistoryLoading(false)
+      if (!result.success) {
+        setHistoryError(result.error || 'Impossible de charger l’historique des exports.')
+        return
+      }
+
+      // An export can be created before the initial history response arrives.
+      const items = result.data?.items ?? []
+      setExports(current => [...current, ...items.filter(item => !current.some(row => row.id === item.id))])
+      setFeedbackExportIds(ids => [...new Set([...ids, ...items.filter(isRunningExport).map(item => item.id)])])
+    }, reject)
+    return () => {
+      active = false
+    }
+  }, [historyPromise, optionsPromise])
 
   const todayDate = useMemo(() => formatDateInput(new Date()), [])
   const periodPresets = useMemo(() => buildPeriodPresets(new Date()), [])
   const usageOptions = useMemo(() => buildUsageOptions(options.usages), [options.usages])
   const zoneOptions = useMemo(() => buildZoneOptions(options.zones), [options.zones])
+  const agencyZoneOptions = useMemo(() => buildZoneOptions(agency?.zones), [agency?.zones])
   const sandreZoneOptions = useMemo(
     () => buildSandreZoneOptions(options.sandreZones),
     [options.sandreZones]
@@ -518,16 +600,20 @@ const ExportForm = ({
   const optionLabelMaps = useMemo(() => ({
     usage: buildUsageLabelMap(options.usages),
     zone: buildOptionLabelMap(zoneOptions),
+    agencyZone: buildOptionLabelMap(agencyZoneOptions),
     sandreZone: buildOptionLabelMap(sandreZoneOptions),
     waterBodyType: buildOptionLabelMap(waterBodyTypeOptions)
-  }), [options.usages, sandreZoneOptions, zoneOptions, waterBodyTypeOptions])
-  const hasRunningExport = exports.some(item => ['PENDING', 'PROCESSING'].includes(item.status))
+  }), [options.usages, sandreZoneOptions, zoneOptions, agencyZoneOptions, waterBodyTypeOptions])
+  const hasRunningExport = exports.some(isRunningExport)
   const feedbackExports = feedbackExportIds
-    .map(exportId => exports.find(item => item.id === exportId))
+    .map(exportId => exportId === SUBMITTING_ID ? submission : exports.find(item => item.id === exportId))
     .filter(Boolean)
 
   const refreshExports = useCallback(async () => {
-    const result = await listDataExportsAction()
+    const version = ++historyVersion.current
+    const result = await listDataExportsAction().catch(() => ({success: false}))
+    if (version !== historyVersion.current) return
+    setHistoryLoading(false)
     if (result.success) {
       setExports(result.data?.items ?? [])
       setHistoryError(null)
@@ -537,16 +623,21 @@ const ExportForm = ({
   }, [])
 
   useEffect(() => {
-    if (!hasRunningExport) {
+    if (!hasRunningExport || submitting) {
       return undefined
     }
 
-    const interval = setInterval(() => {
-      refreshExports()
-    }, REFRESH_INTERVAL_MS)
-
-    return () => clearInterval(interval)
-  }, [hasRunningExport, refreshExports])
+    let active = true
+    const poll = async () => {
+      await refreshExports()
+      if (active) timer = setTimeout(poll, REFRESH_INTERVAL_MS)
+    }
+    let timer = setTimeout(poll, REFRESH_INTERVAL_MS)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [hasRunningExport, refreshExports, submitting])
 
   const applyPeriodPreset = preset => {
     setStartDate(preset.startDate)
@@ -554,7 +645,7 @@ const ExportForm = ({
     setError(null)
   }
 
-  const handleSubmit = async event => {
+  const handleVolumeSubmit = async event => {
     event.preventDefault()
     setError(null)
 
@@ -573,33 +664,41 @@ const ExportForm = ({
       return
     }
 
-    setSubmitting(true)
-    try {
-      const result = await createDataExportAction({
-        startDate,
-        endDate,
-        usageIds: selectedUsageIds,
-        zoneIds: selectedZoneIds,
-        sandreZoneIds: selectedSandreZoneIds,
-        waterBodyTypes: selectedWaterBodyTypes,
-        ...(options.canExportMeterReadings === true ? {includeMeterReadings} : {})
-      })
+    await submitExport({
+      startDate,
+      endDate,
+      usageIds: selectedUsageIds,
+      zoneIds: selectedZoneIds,
+      sandreZoneIds: selectedSandreZoneIds,
+      waterBodyTypes: selectedWaterBodyTypes,
+      ...(options.canExportMeterReadings === true ? {includeMeterReadings} : {})
+    })
+  }
 
-      if (result.success) {
-        setFeedbackExportIds(currentIds => [
-          result.data.id,
-          ...currentIds.filter(exportId => exportId !== result.data.id)
-        ])
+  const submitExport = async filters => {
+    if (submitLock.current) return
+    submitLock.current = true
+    setError(null)
+    setSubmission({id: SUBMITTING_ID, status: 'SUBMITTING', filters})
+    setFeedbackExportIds(ids => [SUBMITTING_ID, ...ids])
+    try {
+      const result = await createDataExportAction(filters)
+      if (result.success && result.data?.id) {
+        if (historyVersion.current > 0) historyVersion.current++
+        setFeedbackExportIds(ids => ids.map(id => id === SUBMITTING_ID ? result.data.id : id))
         setExports(currentExports => [
           result.data,
           ...currentExports.filter(item => item.id !== result.data.id)
         ])
-        await refreshExports()
       } else {
         setError(result.error || 'Impossible de créer l’export.')
       }
+    } catch {
+      setError('Impossible de confirmer la demande. Vérifiez l’historique avant de réessayer.')
     } finally {
-      setSubmitting(false)
+      submitLock.current = false
+      setSubmission(null)
+      setFeedbackExportIds(ids => ids.filter(id => id !== SUBMITTING_ID))
     }
   }
 
@@ -629,7 +728,7 @@ const ExportForm = ({
   const handleDelete = async item => {
 
     const confirmed = window.confirm(
-      `Supprimer l’export « ${item.fileName || 'Export de données'} » ?\n\nLe fichier ne sera plus disponible au téléchargement.`
+      `Supprimer l’export « ${item.fileName || (item.filters?.kind === 'agence-eau' ? 'Export annuel Agence de l’eau' : 'Export de données')} » ?\n\nLe fichier ne sera plus disponible au téléchargement.`
     )
 
     if (!confirmed) {
@@ -644,6 +743,7 @@ const ExportForm = ({
       const result = await deleteDataExportAction(item.id)
 
       if (result.success) {
+        if (historyVersion.current > 0) historyVersion.current++
         setExports(currentExports => currentExports.filter(exportItem => exportItem.id !== item.id))
         setFeedbackExportIds(currentIds => currentIds.filter(exportId => exportId !== item.id))
       } else {
@@ -655,135 +755,163 @@ const ExportForm = ({
     }
   }
 
+  if (loadError) throw loadError
   return (
     <div className='flex flex-col gap-8'>
       <section className='border border-gray-200 bg-white p-4 md:p-5'>
-        <form className='flex flex-col gap-4' onSubmit={handleSubmit}>
-          <fieldset disabled={!hydrated} className='m-0 flex min-w-0 flex-col gap-4 border-0 p-0'>
-            {error && (
-              <Alert
-                small
-                severity='error'
-                description={error}
+        {error && <Alert className='fr-mb-3w' small severity='error' description={error} />}
+        {hasTabs && (
+          <Tabs
+            aria-label='Type d’export'
+            className='fr-mb-3w border-b border-[var(--border-default-grey)]'
+            value={kind}
+            selectionFollowsFocus
+            onChange={(_event, value) => {
+              const url = new URL(window.location.href)
+              url.searchParams.set('type', value)
+              window.history.replaceState(null, '', url)
+              setError(null)
+            }}
+          >
+            {exportTypes.map(({value, label}) => (
+              <Tab
+                key={value}
+                id={`export-tab-${value}`}
+                aria-controls={`export-panel-${value}`}
+                value={value}
+                label={label}
+                disabled={!hydrated || submitting}
+                sx={{minWidth: 0, flex: {xs: 1, sm: '0 1 auto'}, textTransform: 'none'}}
               />
-            )}
+            ))}
+          </Tabs>
+        )}
+        {!optionsResult && <p className='fr-mb-0' role='status'>Chargement des paramètres d’export…</p>}
+        {optionsResult && (!availableOptions || (!canExportVolumes && !agency)) && (
+          <Alert small severity='error' description={optionsResult.error || 'Les paramètres de cet export sont indisponibles.'} />
+        )}
+        {agency && (
+          <ExportTypePanel value='agence-eau' selected={kind} hasTabs={hasTabs}>
+            <AgencyExportForm agency={agency} zoneOptions={agencyZoneOptions} hydrated={hydrated} submitting={submitting} onSubmit={submitExport} />
+          </ExportTypePanel>
+        )}
+        {canExportVolumes && availableOptions && (
+          <ExportTypePanel value='volumes' selected={kind} hasTabs={hasTabs}>
+            <form className='flex flex-col gap-4' onSubmit={handleVolumeSubmit}>
+              <fieldset disabled={!hydrated} className='m-0 flex min-w-0 flex-col gap-4 border-0 p-0'>
+                <ExportFormHeader kind='volumes' title='Paramètres de l’export'>
+                  L’onglet Données contient les volumes et les index déclarés lorsqu’ils sont disponibles. La génération du fichier peut prendre quelques minutes selon la période et le nombre de points concernés. Une fois prêt, il est disponible dans l’historique en bas de cette page.
+                </ExportFormHeader>
 
-            <div>
-              <h2 className='fr-h5 fr-mb-1w'>
-                Paramètres de l’export
-              </h2>
-              <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                L’onglet Données contient les volumes et les index déclarés lorsqu’ils sont disponibles. La génération du fichier peut prendre quelques minutes selon la période et le nombre de points concernés. Une fois prêt, il est disponible dans l’historique en bas de cette page.
-              </p>
-            </div>
+                <div className='flex flex-col gap-2'>
+                  <p className='fr-text--sm fr-mb-0 font-medium text-gray-700'>
+                    Périodes prédéfinies
+                  </p>
 
-            <div className='flex flex-col gap-2'>
-              <p className='fr-text--sm fr-mb-0 font-medium text-gray-700'>
-                Périodes prédéfinies
-              </p>
+                  <div className='flex flex-wrap gap-2'>
+                    {periodPresets.map(preset => (
+                      <button
+                        key={preset.label}
+                        type='button'
+                        className='fr-tag'
+                        onClick={() => applyPeriodPreset(preset)}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-              <div className='flex flex-wrap gap-2'>
-                {periodPresets.map(preset => (
-                  <button
-                    key={preset.label}
-                    type='button'
-                    className='fr-tag'
-                    onClick={() => applyPeriodPreset(preset)}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
+                  <Input
+                    label='Date de début *'
+                    nativeInputProps={{
+                      max: todayDate,
+                      type: 'date',
+                      value: startDate,
+                      required: true,
+                      onChange: event => setStartDate(event.target.value)
+                    }}
+                  />
 
-            <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
-              <Input
-                label='Date de début *'
-                nativeInputProps={{
-                  max: todayDate,
-                  type: 'date',
-                  value: startDate,
-                  required: true,
-                  onChange: event => setStartDate(event.target.value)
-                }}
-              />
+                  <Input
+                    label='Date de fin *'
+                    nativeInputProps={{
+                      max: todayDate,
+                      type: 'date',
+                      value: endDate,
+                      required: true,
+                      onChange: event => setEndDate(event.target.value)
+                    }}
+                  />
+                </div>
 
-              <Input
-                label='Date de fin *'
-                nativeInputProps={{
-                  max: todayDate,
-                  type: 'date',
-                  value: endDate,
-                  required: true,
-                  onChange: event => setEndDate(event.target.value)
-                }}
-              />
-            </div>
+                <div className='flex flex-col gap-4 border-t border-gray-200 pt-4'>
+                  <div>
+                    <h2 className='fr-h5 fr-mb-1w'>
+                      Paramètres optionnels
+                    </h2>
+                    <p className='fr-text--sm fr-mb-0 text-gray-700'>
+                      Par défaut, le fichier d’export contiendra toutes les options possibles ci-dessous.
+                    </p>
+                  </div>
 
-            <div className='flex flex-col gap-4 border-t border-gray-200 pt-4'>
-              <div>
-                <h2 className='fr-h5 fr-mb-1w'>
-                  Paramètres optionnels
-                </h2>
-                <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                  Par défaut, le fichier d’export contiendra toutes les options possibles ci-dessous.
-                </p>
-              </div>
+                  <GroupedMultiselect
+                    label='Usages'
+                    placeholder='Tous les usages'
+                    options={usageOptions}
+                    value={selectedUsageIds}
+                    onChange={setSelectedUsageIds}
+                  />
 
-              <GroupedMultiselect
-                label='Usages'
-                placeholder='Tous les usages'
-                options={usageOptions}
-                value={selectedUsageIds}
-                onChange={setSelectedUsageIds}
-              />
+                  <GroupedMultiselect
+                    label='Zones'
+                    placeholder='Toutes les zones accessibles'
+                    options={zoneOptions}
+                    value={selectedZoneIds}
+                    onChange={setSelectedZoneIds}
+                  />
 
-              <GroupedMultiselect
-                label='Zones'
-                placeholder='Toutes les zones accessibles'
-                options={zoneOptions}
-                value={selectedZoneIds}
-                onChange={setSelectedZoneIds}
-              />
+                  <GroupedMultiselect
+                    searchable
+                    label='Zones hydrologiques SANDRE'
+                    hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
+                    placeholder='Toutes les zones hydrologiques SANDRE'
+                    options={sandreZoneOptions}
+                    value={selectedSandreZoneIds}
+                    onChange={setSelectedSandreZoneIds}
+                  />
 
-              <GroupedMultiselect
-                searchable
-                label='Zones hydrologiques SANDRE'
-                hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
-                placeholder='Toutes les zones hydrologiques SANDRE'
-                options={sandreZoneOptions}
-                value={selectedSandreZoneIds}
-                onChange={setSelectedSandreZoneIds}
-              />
+                  <GroupedMultiselect
+                    label='Type de milieu du point'
+                    placeholder='Tous les types de milieu'
+                    options={waterBodyTypeOptions}
+                    value={selectedWaterBodyTypes}
+                    onChange={setSelectedWaterBodyTypes}
+                  />
 
-              <GroupedMultiselect
-                label='Type de milieu du point'
-                placeholder='Tous les types de milieu'
-                options={waterBodyTypeOptions}
-                value={selectedWaterBodyTypes}
-                onChange={setSelectedWaterBodyTypes}
-              />
+                  {options.canExportMeterReadings === true && (
+                    <Checkbox
+                      options={[{
+                        label: 'Inclure les index des compteurs (nouvel onglet)',
+                        nativeInputProps: {
+                          checked: includeMeterReadings,
+                          onChange: event => setIncludeMeterReadings(event.target.checked)
+                        }
+                      }]}
+                    />
+                  )}
+                </div>
 
-              {options.canExportMeterReadings === true && (
-                <Checkbox
-                  options={[{
-                    label: 'Inclure les index des compteurs (nouvel onglet)',
-                    nativeInputProps: {
-                      checked: includeMeterReadings,
-                      onChange: event => setIncludeMeterReadings(event.target.checked)
-                    }
-                  }]}
-                />
-              )}
-            </div>
-
-            <div>
-              <Button type='submit' disabled={submitting}>
-                {submitting ? 'Demande en cours...' : 'Créer l’export'}
-              </Button>
-            </div>
-          </fieldset>
-        </form>
+                <div>
+                  <Button type='submit' disabled={submitting}>
+                    {submitting ? 'Demande en cours...' : 'Créer l’export'}
+                  </Button>
+                </div>
+              </fieldset>
+            </form>
+          </ExportTypePanel>
+        )}
       </section>
 
       <section className='flex flex-col gap-3'>
@@ -806,7 +934,8 @@ const ExportForm = ({
           />
         )}
 
-        {exports.length === 0 ? (
+        {historyLoading && <p className='fr-mb-0' role='status'>Chargement de l’historique…</p>}
+        {exports.length === 0 && !historyLoading && !historyError && (
           <div className='border border-gray-200 bg-white p-5 md:p-6'>
             <Alert
               small
@@ -814,7 +943,8 @@ const ExportForm = ({
               description='Aucun export demandé pour le moment.'
             />
           </div>
-        ) : (
+        )}
+        {exports.length > 0 && (
           <div className='flex flex-col gap-3'>
             {exports.map(item => (
               <ExportHistoryItem

@@ -1,8 +1,11 @@
 import Link from 'next/link'
 
+import VerificationBadge from '@/components/declarations/verification-badge.js'
+
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
 import {getDeclarationTypeLabel} from '@/lib/declaration-types.js'
+import {getDeclarationVolumeLabel} from '@/lib/declaration-volume-label.js'
 import {
   dataSourceTypeLabels,
   getDeclarationDisplayStatus,
@@ -71,7 +74,7 @@ const quickDeclarationMeasurementPresentation = {
   }
 }
 
-const processingStatusCodes = new Set(['CREATED', 'UPLOADED', 'QUEUED', 'PENDING', 'PROCESSING', 'FAILED'])
+const processingStatusCodes = new Set(['WITHDRAWN', 'CREATED', 'UPLOADED', 'QUEUED', 'PENDING', 'PROCESSING', 'FAILED'])
 
 function formatDate(value) {
   if (!value) {
@@ -228,22 +231,6 @@ function isSpreadsheetTreatmentPending(declaration, source) {
   return declaration?.dataSourceType === 'SPREADSHEET' && isDeclarationTreatmentPending(declaration, source)
 }
 
-function getVolumeLabel(source) {
-  const withdrawn = source?.metadata?.totalWaterVolumeWithdrawn
-  const discharged = source?.metadata?.totalWaterVolumeDischarged
-  const labels = []
-
-  if (typeof withdrawn === 'number' && withdrawn > 0) {
-    labels.push(`${formatNumber(withdrawn)} m³ prélevés`)
-  }
-
-  if (typeof discharged === 'number' && discharged > 0) {
-    labels.push(`${formatNumber(discharged)} m³ rejetés`)
-  }
-
-  return labels.join(' · ')
-}
-
 function getSourceExactPeriodLabel(source) {
   if (isMeterTelemetrySource(source)) return getSourcePeriodLabel(source)
   const dates = getSourceDisplayDates(source)
@@ -270,7 +257,7 @@ function getSourceExactPeriodLabel(source) {
 
 function getQuickDeclarationNature(source, periodLabel) {
   const measurementType = source?.metadata?.measurementType ?? 'INDEX'
-  const volumeLabel = getVolumeLabel(source)
+  const volumeLabel = getDeclarationVolumeLabel(source)
   const presentation = quickDeclarationMeasurementPresentation[measurementType]
     ?? quickDeclarationMeasurementPresentation.INDEX
 
@@ -390,6 +377,7 @@ function getTypeSection({declaration, kind, presentation, source, status}) {
     label: presentation.label,
     reference: declarationCodeLabel,
     secondaryReference: null,
+    verificationStatus: declaration?.verificationStatus,
     statusHint: getStatusHint({kind, source, status})
   }
 }
@@ -474,7 +462,7 @@ function getNatureSection({declaration, isManual, isTelemetry, kind, periodLabel
           label: declarationType
         }
         : null,
-      tertiary: getDeclarationProcessingStatus(declaration, source) === 'COMPLETED' ? getVolumeLabel(source) : null
+      tertiary: getDeclarationProcessingStatus(declaration, source) === 'COMPLETED' ? getDeclarationVolumeLabel(source) : null
     }
   }
 
@@ -483,7 +471,7 @@ function getNatureSection({declaration, isManual, isTelemetry, kind, periodLabel
     label: 'Déclaré',
     primary: periodLabel,
     secondary: declarationType,
-    tertiary: getVolumeLabel(source)
+    tertiary: getDeclarationVolumeLabel(source)
   }
 }
 
@@ -495,6 +483,13 @@ function getSummarySections({
   source,
   status
 }) {
+  if (status.code === 'WITHDRAWN') {
+    return [
+      getTypeSection({declaration, kind: getSourceKind(source, declaration), presentation, source, status}),
+      {primary: showDeclarant && getDeclarantName(declaration?.declarant)},
+      {primary: declaration?.withdrawnAt ? `Supprimée le ${formatDate(declaration.withdrawnAt)}` : null}
+    ]
+  }
   const isManual = isManualQuickDeclarationSource(source)
   const isTelemetry = isTelemetrySource(source, declaration)
   const kind = getSourceKind(source, declaration)
@@ -557,11 +552,13 @@ const DeclarationBlock = ({
   label,
   reference,
   secondaryReference,
-  statusHint
+  statusHint,
+  verificationStatus
 }) => (
   <section className='min-w-0'>
     <div className='mb-1 flex flex-wrap items-center gap-1.5'>
       <KindChip className={chipClassName} iconClassName={iconClassName} label={label} />
+      <VerificationBadge status={verificationStatus} />
       {statusHint && (
         <span className={statusHint.variant === 'action'
           ? 'inline-flex items-center bg-[#ffe9e9] px-1.5 py-0.5 text-[0.68rem] font-bold leading-none text-[#ce0500]'
@@ -677,6 +674,7 @@ const DeclarationSummaryContent = ({
           reference={sections[0].reference}
           secondaryReference={sections[0].secondaryReference}
           statusHint={sections[0].statusHint}
+          verificationStatus={sections[0].verificationStatus}
         />
 
         <TextBlock
@@ -728,8 +726,10 @@ const DeclarationSummaryItem = ({
     return content
   }
 
+  const archiveLabel = getDeclarationProcessingStatus(declaration, source) === 'WITHDRAWN'
+    ? `Consulter la déclaration supprimée${declaration.code ? ` n°${declaration.code}` : ''}` : undefined
   return (
-    <Link prefetch={false} href={url} className='block no-underline'>
+    <Link aria-label={archiveLabel} prefetch={false} href={url} className='block no-underline'>
       {content}
     </Link>
   )

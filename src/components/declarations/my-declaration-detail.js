@@ -7,6 +7,8 @@ import {Alert} from '@codegouvfr/react-dsfr/Alert'
 import {CircularProgress} from '@mui/material'
 
 import DeclarationDetails from '@/components/declarations/declaration-details.js'
+import DeclarationWithdrawal from '@/components/declarations/declaration-withdrawal.js'
+import WithdrawnDeclaration from '@/components/declarations/withdrawn-declaration.js'
 import DeclarationOverview from '@/components/declarations/declaration-overview.js'
 import DeclarationPointsChangeRequestAction from '@/components/declarations/declaration-points-change-request-action.js'
 import DeclarationSubmissionFlash from '@/components/declarations/declaration-submission-flash.js'
@@ -103,7 +105,7 @@ const ProcessingState = ({declaration}) => {
   )
 }
 
-const MyDeclarationDetail = ({canEditQuick = false, availablePoints = [], currentRole = null, initialDeclaration, showDeclarant = false}) => {
+const MyDeclarationDetail = ({canEditQuick = false, canWithdraw = false, availablePoints = [], currentRole = null, initialDeclaration, showDeclarant = false}) => {
   const [declaration, setDeclaration] = useState(initialDeclaration)
   const [availableDeclarationPoints, setAvailableDeclarationPoints] = useState(availablePoints)
   const [loadedAvailablePointsKey, setLoadedAvailablePointsKey] = useState(
@@ -194,6 +196,8 @@ const MyDeclarationDetail = ({canEditQuick = false, availablePoints = [], curren
     [readingDateLabel, source]
   )
 
+  if (displayStatus === 'WITHDRAWN') return <WithdrawnDeclaration declaration={declaration} />
+
   let declarationDetailsContent
 
   if (isCompleted && !isAvailablePointsPending) {
@@ -220,12 +224,17 @@ const MyDeclarationDetail = ({canEditQuick = false, availablePoints = [], curren
 
       <DeclarationOverview
         preferUsageName
-        actions={canEditQuick ? (
-          <Link className='fr-btn fr-btn--secondary fr-btn--sm fr-icon-edit-line fr-btn--icon-left' href={`/saisie-en-ligne/${declaration.id}/modifier`}>
-            Modifier ma déclaration
-          </Link>
-        ) : !isOnlineDeclaration(declaration) && !source?.metadata?.collectionCampaignId && (
-          <DeclarationPointsChangeRequestAction declaration={declaration} periodLabel={periodLabel} status={displayStatus} />
+        actions={(
+          <div className='flex flex-wrap items-center gap-2'>
+            {canEditQuick ? (
+              <Link className='fr-btn fr-btn--secondary fr-btn--sm fr-icon-edit-line fr-btn--icon-left' href={`/saisie-en-ligne/${declaration.id}/modifier`}>
+                Modifier ma déclaration
+              </Link>
+            ) : !isOnlineDeclaration(declaration) && !source?.metadata?.collectionCampaignId && (
+              <DeclarationPointsChangeRequestAction declaration={declaration} periodLabel={periodLabel} status={displayStatus} />
+            )}
+            {canWithdraw && <DeclarationWithdrawal declaration={declaration} onWithdrawn={setDeclaration} />}
+          </div>
         )}
         declaration={declaration}
         showDeclarant={showDeclarant}

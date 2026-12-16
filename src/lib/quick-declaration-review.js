@@ -37,23 +37,37 @@ function hasMeasureDates(measure) {
   return Boolean(measure?.readingDate || (measure?.periodStartDate && measure?.periodEndDate))
 }
 
+function reviewDateTitle(measure) {
+  return measure.readingDate
+    ? `Relevé du ${formatQuickDate(measure.readingDate)}`
+    : `Volumes du ${formatReviewPeriod(measure.periodStartDate, measure.periodEndDate)}`
+}
+
+export function describeQuickWithdrawal(series) {
+  const rows = series.filter(row => row.before)
+  const first = rows[0]?.before
+  const commonDates = hasMeasureDates(first) && rows.every(({before}) => before.readingDate === first.readingDate
+    && before.periodStartDate === first.periodStartDate && before.periodEndDate === first.periodEndDate)
+  return {
+    title: commonDates ? `${reviewDateTitle(first)} – ce qui sera supprimé` : 'Ce qui sera supprimé',
+    showDates: !commonDates,
+    rows
+  }
+}
+
 export function describeQuickReviewDates(payload, originalDates) {
   const empty = !payload.entries.length
   const current = empty ? originalDates : payload
   if (!hasMeasureDates(current)) return null
   const isIndex = Boolean(current.readingDate)
-  const title = empty
-    ? (isIndex ? 'Date des relevés supprimés' : 'Période des volumes supprimés')
-    : (isIndex ? 'Date de relevé commune' : 'Période commune')
-  const date = measureDate(current)
-  if (empty || !hasMeasureDates(originalDates) || measureDate(originalDates) === date && originalDates.type === payload.measurementType) {
-    return {title, detail: date}
-  }
+  const title = reviewDateTitle(current)
+  if (empty || !originalDates) return {title}
   if (originalDates.type !== payload.measurementType) {
-    const previous = originalDates.type === 'INDEX' ? 'Relevés précédents' : 'Volumes précédents'
-    return {title, detail: date, previous: `${previous} ${measureDate(originalDates)}`}
+    return {title, tag: 'Type modifié', previous: hasMeasureDates(originalDates)
+      ? `${originalDates.type === 'INDEX' ? 'Relevés retirés' : 'Volumes déclarés retirés'} ${measureDate(originalDates)}.` : undefined}
   }
-  return {title, detail: `${measureDate(originalDates)} → ${date}`}
+  if (hasMeasureDates(originalDates) && measureDate(originalDates) === measureDate(current)) return {title}
+  return {title, tag: isIndex ? 'Date modifiée' : 'Période modifiée'}
 }
 
 export function describeQuickMeasure({before, after}, warnings = [], originalDates = null) {

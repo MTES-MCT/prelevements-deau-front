@@ -1,21 +1,43 @@
 import test from 'ava'
-import {describeQuickMeasure, describeQuickReviewDates, describeQuickVolumes, formatReviewVolume, groupQuickReview} from './quick-declaration-review.js'
+import {describeQuickMeasure, describeQuickReviewDates, describeQuickVolumes, describeQuickWithdrawal, formatReviewVolume, groupQuickReview} from './quick-declaration-review.js'
 
 const period = {periodStartDate: '2026-11-01', periodEndDate: '2026-11-10'}
 const index = {type: 'INDEX', readingDate: '2026-11-10', value: 135}
 const volume = {type: 'VOLUME', ...period, value: 35}
 
+test('la suppression reprend la date des saisies initiales et non celle des périodes recalculées', t => {
+  const first = {before: {...index, value: 0, computedVolume: 42}, periods: [{...period, after: 12}]}
+  const second = {before: index}
+  const summary = describeQuickWithdrawal([first, second, {before: null, after: volume}])
+  t.is(summary.title, 'Relevé du 10/11/2026 – ce qui sera supprimé')
+  t.false(summary.showDates)
+  t.deepEqual(summary.rows, [first, second])
+  const volumes = describeQuickWithdrawal([{before: volume}])
+  t.is(volumes.title, 'Volumes du 01/11/2026 au 10/11/2026 – ce qui sera supprimé')
+  t.false(volumes.showDates)
+})
+
+test('la suppression conserve chaque date des dossiers historiques et reconnaît les dossiers vides', t => {
+  for (const before of [{...volume, periodEndDate: '2026-11-11'}, {...volume, periodStartDate: '2026-11-02'}]) {
+    const result = describeQuickWithdrawal([{before: volume}, {before}])
+    t.is(result.title, 'Ce qui sera supprimé')
+    t.true(result.showDates)
+  }
+  t.true(describeQuickWithdrawal([{before: index}, {before: {...index, readingDate: '2026-11-09'}}]).showDates)
+  t.deepEqual(describeQuickWithdrawal([]).rows, [])
+})
+
 test('la date ou la période de la déclaration apparaît une seule fois, même si toutes les valeurs sont affectées', t => {
   const original = {type: 'INDEX', readingDate: index.readingDate}
   const date = {measurementType: 'INDEX', readingDate: '2026-11-11', entries: [{}, {}]}
-  t.deepEqual(describeQuickReviewDates(date, original), {title: 'Date de relevé commune', detail: 'le 10 nov. 2026 → le 11 nov. 2026'})
+  t.deepEqual(describeQuickReviewDates(date, original), {title: 'Relevé du 11/11/2026', tag: 'Date modifiée'})
   t.deepEqual(describeQuickMeasure({before: index, after: {...index, readingDate: date.readingDate}}, [], original),
     {action: 'Index', detail: '135 m³'})
   t.deepEqual(describeQuickReviewDates({measurementType: 'VOLUME', ...period, entries: [{}, {}]}, null),
-    {title: 'Période commune', detail: 'du 1er au 10 nov. 2026'})
+    {title: 'Volumes du 01/11/2026 au 10/11/2026'})
   t.deepEqual(describeQuickReviewDates({measurementType: 'VOLUME', ...period, entries: [{}]}, original),
-    {title: 'Période commune', detail: 'du 1er au 10 nov. 2026', previous: 'Relevés précédents le 10 nov. 2026'})
-  t.deepEqual(describeQuickReviewDates({...date, entries: []}, original), {title: 'Date des relevés supprimés', detail: 'le 10 nov. 2026'})
+    {title: 'Volumes du 01/11/2026 au 10/11/2026', tag: 'Type modifié', previous: 'Relevés retirés le 10 nov. 2026.'})
+  t.deepEqual(describeQuickReviewDates({...date, entries: []}, original), {title: 'Relevé du 10/11/2026'})
 })
 
 test('les opérations par comptage portent sur les valeurs, avec rappel des anciennes dates hétérogènes si nécessaire', t => {

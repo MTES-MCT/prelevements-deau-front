@@ -52,7 +52,7 @@ const PageSizeSelect = ({disabled = false, id, pageSize, onPageSizeChange}) => {
   )
 }
 
-export const DeclarationsPagination = ({className = '', disabled = false, pagination, onPageChange}) => {
+export const DeclarationsPagination = ({className = '', disabled = false, pagination, onPageChange, ariaLabel = 'Pagination des déclarations'}) => {
   const {page, total, totalPages} = pagination
 
   const pageItems = useMemo(() => buildPaginationItems(page, totalPages), [page, totalPages])
@@ -64,7 +64,7 @@ export const DeclarationsPagination = ({className = '', disabled = false, pagina
   return (
     <nav
       className={`flex justify-end ${className}`}
-      aria-label='Pagination des déclarations'
+      aria-label={ariaLabel}
     >
       <div className='flex flex-wrap items-center justify-center gap-1'>
         <Button
@@ -112,7 +112,7 @@ export const DeclarationsPagination = ({className = '', disabled = false, pagina
   )
 }
 
-export const DeclarationResultsToolbar = ({isLoading, error, itemsLength, pagination, onPageChange, onPageSizeChange, resultsRef, pageSizeId = 'declarations-page-size'}) => {
+export const DeclarationResultsToolbar = ({isLoading, error, itemsLength, pagination, onPageChange, onPageSizeChange, resultsRef, pageSizeId = 'declarations-page-size', itemLabel = 'déclaration', paginationLabel, errorLabel = 'Déclarations indisponibles'}) => {
   const {page, pageSize, total} = pagination
 
   if (total === 0) {
@@ -123,8 +123,8 @@ export const DeclarationResultsToolbar = ({isLoading, error, itemsLength, pagina
   const firstItem = hasTotal ? Math.min(((page - 1) * pageSize) + 1, total) : itemsLength > 0 ? ((page - 1) * pageSize) + 1 : 0
   const lastItem = hasTotal ? Math.min(page * pageSize, total) : firstItem + Math.max(0, itemsLength - 1)
   const summary = hasTotal
-    ? `${firstItem}-${lastItem} sur ${total} déclaration${total > 1 ? 's' : ''}`
-    : itemsLength > 0 ? `${firstItem}-${lastItem} déclaration${itemsLength > 1 ? 's' : ''}` : '0 déclaration'
+    ? `${firstItem}-${lastItem} sur ${total} ${itemLabel}${total > 1 ? 's' : ''}`
+    : itemsLength > 0 ? `${firstItem}-${lastItem} ${itemLabel}${itemsLength > 1 ? 's' : ''}` : `0 ${itemLabel}`
 
   return (
     <div className='fr-mb-2w flex flex-col gap-3 md:flex-row md:items-center md:justify-between'>
@@ -138,7 +138,7 @@ export const DeclarationResultsToolbar = ({isLoading, error, itemsLength, pagina
         >
           {isLoading
             ? 'Actualisation…'
-            : error ? 'Déclarations indisponibles' : summary}
+            : error ? errorLabel : summary}
         </p>
         <PageSizeSelect
           disabled={isLoading}
@@ -149,6 +149,7 @@ export const DeclarationResultsToolbar = ({isLoading, error, itemsLength, pagina
       </div>
 
       <DeclarationsPagination
+        ariaLabel={paginationLabel}
         disabled={isLoading || Boolean(error)}
         pagination={pagination}
         onPageChange={onPageChange}

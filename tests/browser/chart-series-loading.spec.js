@@ -42,6 +42,39 @@ function getChartModulePath() {
   return `/_next/${chartFiles[0]}`
 }
 
+test('la fiche du point charge les séries avant hydratation et les réutilise sans doublon', async ({page, context}) => {
+  const apiToken = await authenticate(context)
+  const scripts = Promise.withResolvers()
+  await page.route('**/*', async route => {
+    const request = route.request()
+    if (![frontUrl, 'http://127.0.0.1:3417'].includes(new URL(request.url()).origin)) return route.abort()
+    if (request.resourceType() === 'script') await scripts.promise
+    return route.continue()
+  })
+  await controlFixture(context, apiToken, {holdMetric: 'débit'})
+  try {
+    await page.goto(`${frontUrl}/points-prelevement/${chartSeriesIds.point}`, {waitUntil: 'commit'})
+    await expect.poll(async () => aggregates(await getRequests(context, apiToken)).length).toBe(2)
+    const requests = await getRequests(context, apiToken)
+    expect(requests.filter(request => request.path.endsWith('/options')).map(request => request.query))
+      .toEqual([{pointIds: chartSeriesIds.point, view: 'chart', detail: 'summary'}])
+    for (const {query} of aggregates(requests)) {
+      expect(query).toMatchObject({pointIds: chartSeriesIds.point, startDate: '2020-01-01', endDate: '2026-09-01', aggregationFrequency: '1 week'})
+    }
+    scripts.resolve()
+    await expect(page.getByLabel('Totaux sur la période affichée')).toContainText(/300\s*m³/, {timeout: 15_000})
+    await expect(page.getByRole('status').filter({hasText: /Chargement : Débit/})).toBeVisible()
+  } finally {
+    scripts.resolve()
+    await controlFixture(context, apiToken, {releaseMetric: 'débit'})
+  }
+  await expect(page.getByRole('status').filter({hasText: /Chargement : Débit/})).toHaveCount(0)
+  await expect(page.getByRole('figure', {name: 'Graphique séries temporelles'})).toBeVisible()
+  const requests = await getRequests(context, apiToken)
+  expect(requests.filter(request => request.path.endsWith('/options'))).toHaveLength(1)
+  expect(aggregates(requests)).toHaveLength(2)
+})
+
 test('les dates ISO de l’exploitation chargent le graphique avec des bornes API sans heure', async ({page, context}) => {
   const apiToken = await authenticate(context)
   const errors = []
@@ -52,6 +85,7 @@ test('les dates ISO de l’exploitation chargent le graphique avec des bornes AP
   // The exploitation header can place the deferred chart below the viewport.
   await page.getByText('Ressources', {exact: true}).scrollIntoViewIfNeeded()
   await expect(page.getByRole('figure', {name: 'Graphique séries temporelles'})).toBeVisible({timeout: 15_000})
+  await expect(page.getByText('Certaines mesures proviennent de déclarations non vérifiées ou à clarifier.')).toBeVisible()
   await expect(page.getByLabel('Totaux sur la période affichée')).toContainText(/300\s*m³/)
   await expect.poll(async () => aggregates(await getRequests(context, apiToken)).filter(request => request.completedAt).length).toBe(2)
   const requests = await getRequests(context, apiToken)
@@ -92,7 +126,7 @@ for (const [period, boundary, label] of [['after', '2026-10-26', 'commençant ap
   })
 }
 
-test('les axes des séries natives restent lisibles avec une précision de quinze décimales', async ({page, context}) => {
+test('les séries natives affichent un total au dixième et envoient le choix d’agrégation du débit', async ({page, context}) => {
   const apiToken = await authenticate(context)
   await controlFixture(context, apiToken, {nativePrecision: 'true'})
   await page.goto(`${frontUrl}/declarants/${chartSeriesIds.collecteur}`)
@@ -102,7 +136,19 @@ test('les axes des séries natives restent lisibles avec une précision de quinz
   await expect(ticks.first()).toBeVisible()
   const labels = await ticks.allTextContents()
   expect(labels.length).toBeGreaterThan(1)
-  expect(labels.some(text => !text.trim() || /,\d*0{4}$|…|\.{3}/.test(text))).toBe(false)
+  expect(labels.some(text => !text.trim() || /,\d{2}|…|\.{3}/.test(text))).toBe(false)
+  const totals = page.getByLabel('Totaux sur la période affichée')
+  await expect(totals).toContainText(/300\s*000,2\s*m³/)
+  const operator = page.getByRole('combobox', {name: 'Agrégation Débit prélevé (L/s)', exact: true})
+  await expect(operator).toHaveValue('mean')
+  for (const choice of ['min', 'max']) {
+    await operator.selectOption(choice)
+    await expect.poll(async () => aggregates(await getRequests(context, apiToken)).some(
+      ({query, completedAt}) => completedAt && query.metricTypeCode === 'débit' && query.temporalOperator === choice
+    )).toBe(true)
+    await expect(operator).toHaveValue(choice)
+    await expect(totals).toContainText(/300\s*000,2\s*m³/)
+  }
 })
 
 test('DSFR reste actif après navigation client vers une fiche déclarant', async ({page, context}) => {

@@ -2,6 +2,7 @@ import test from 'ava'
 
 import {
   buildDashboardMapSearch,
+  buildMissingPointsSearch,
   buildDashboardTerritorySearch,
   buildDashboardWaterResourceSearch
 } from './dashboard-api.js'
@@ -59,24 +60,25 @@ test('la sélection simple est identifiée même lorsque deux types de zone part
   t.is(buildDashboardWaterResourceSearch({scope: 'activity', ...selection}), '?scope=activity')
 })
 
-test.serial('le mode de visualisation des volumes respecte l’environnement et conserve les filtres et la zone', t => {
-  const previous = process.env.NEXT_PUBLIC_DEPLOY_ENV
-  t.teardown(() => {
-    if (previous === undefined) delete process.env.NEXT_PUBLIC_DEPLOY_ENV
-    else process.env.NEXT_PUBLIC_DEPLOY_ENV = previous
-  })
-  for (const environment of ['prod', 'testing', 'demo']) {
-    process.env.NEXT_PUBLIC_DEPLOY_ENV = environment
-    for (const origin of ['auto', 'COURS_EAU', 'NON_RENSEIGNEE']) {
-      const query = new URLSearchParams(buildDashboardTerritorySearch({
-        zoneId: 'dropt', year: 2025, waterBodyTypes: ['SOUTERRAIN'], origin, flowType: 'REJET', sections: ['volumesByUsage']
-      }))
-      t.is(query.get('origin'), environment === 'prod' ? null : origin)
-      t.is(query.get('flowType'), environment === 'prod' ? null : 'REJET')
-      t.is(query.get('zoneId'), 'dropt')
-      t.is(query.get('waterBodyTypes'), 'SOUTERRAIN')
-      t.is(query.get('year'), '2025')
-      t.is(query.get('sections'), 'volumesByUsage')
-    }
+test('le tableau de bord peut demander l’origine par défaut ou explicite sans changer la section historique', t => {
+  for (const origin of ['auto', 'COURS_EAU', 'NON_RENSEIGNEE']) {
+    const query = new URLSearchParams(buildDashboardTerritorySearch({origin, flowType: 'PRELEVEMENT', sections: ['volumesByUsage']}))
+    t.is(query.get('origin'), origin)
+    t.is(query.get('flowType'), 'PRELEVEMENT')
+    t.is(query.get('sections'), 'volumesByUsage')
   }
+})
+
+test('la liste des points conserve territoire, période, filtre, recherche et pagination dans une URL copiable', t => {
+  const params = new URLSearchParams(buildMissingPointsSearch({
+    zoneCodes: ['SAGE-A', 'SAGE-B'], periodType: 'month', period: '2026-10', q: ' Verger & Aulnes ', usageId: 'irrigation', page: 2, pageSize: 50
+  }))
+  t.deepEqual(Object.fromEntries(params), {zones: 'SAGE-A,SAGE-B', periodType: 'month', period: '2026-10', q: 'Verger & Aulnes', usageId: 'irrigation', page: '2', pageSize: '50'})
+  t.is(buildMissingPointsSearch({zoneId: 'a', zoneCodes: ['b'], q: '  ', usageId: ''}), '?zoneId=a')
+})
+
+test('la recherche la plus longue acceptée reste utilisable dans un lien direct', t => {
+  const q = 'é'.repeat(200)
+  t.is(new URLSearchParams(buildMissingPointsSearch({q: ` ${q}x `})).get('q'), q)
+  t.is(new URLSearchParams(buildMissingPointsSearch({q: ['a', 'b']})).has('q'), false)
 })

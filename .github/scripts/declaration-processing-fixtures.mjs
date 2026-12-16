@@ -1,3 +1,7 @@
+import {createHash} from 'node:crypto'
+import {documentUploadErrors as antivirusErrors} from './document-upload-fixtures.mjs'
+import {getFixtureImpersonation} from './impersonation-fixture.mjs'
+
 // Synthetic state, isolated by test token. No real database, file, job or mail.
 export const declarationProcessingIds = {
   declaration: '15151515-1515-4515-8515-151515151501',
@@ -68,7 +72,12 @@ export async function handleDeclarationProcessingFixture(request, send) {
   }
   const state = sessions.get(authorization)
   if (pathname === '/api/__declaration-processing-state') {
-    if (request.method === 'PATCH') {
+    if (request.method === 'POST') {
+      state.releasePreparation?.()
+      state.releaseUpload?.()
+      delete state.releasePreparation
+      delete state.releaseUpload
+    } else if (request.method === 'PATCH') {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
       const body = JSON.parse(Buffer.concat(chunks).toString())
@@ -79,13 +88,119 @@ export async function handleDeclarationProcessingFixture(request, send) {
   }
   if (pathname === '/info' || pathname === '/api/info') {
     return respond(200, {
-      role, declarantRole: 'PRELEVEUR', permissions: [],
+      role, declarantRole: 'PRELEVEUR', permissions: [], impersonation: getFixtureImpersonation(authorization, declarationProcessingIds.user),
       user: {id: declarationProcessingIds.user, email: 'declaration@example.test'},
       expiresAt: new Date(Date.now() + 3600000).toISOString()
     })
   }
   const declarationPath = `/api/declarations/${declarationProcessingIds.declaration}`
   const sourcePath = `/api/sources/${declarationProcessingIds.source}`
+  if (authorization.includes('-depot-')) {
+    if (pathname === '/api/declarations/allowed-types') return respond(200, {
+      success: true, data: [{code: 'reunion_multi_param', name: 'Réunion — suivi des prélèvements'}, {code: 'reunion_camion_citerne', name: 'Réunion — camion-citerne'}],
+      meta: {declarantRole: 'PRELEVEUR', canCreateQuickDeclaration: true}
+    })
+    if (pathname === '/api/declarations/quick/context') return respond(200, {success: true, data: {points: [], usageOptions: []}})
+    if (pathname === '/api/declarations/prepare-upload' && request.method === 'POST') {
+      let bytes = 0
+      for await (const chunk of request) bytes += chunk.length
+      state.preparations ??= []
+      const preparation = {bytes, finished: false}
+      state.preparations.push(preparation)
+      if (authorization.includes('-depot-lent-')) {
+        await new Promise(resolve => { state.releasePreparation = resolve })
+      }
+      preparation.finished = true
+      return respond(authorization.includes('-depot-unavailable-') ? 503 : 204)
+    }
+    if (pathname === '/api/declarations/validate-files' && request.method === 'POST') {
+      const form = await new Response(request, {headers: {'Content-Type': request.headers['content-type']}}).formData()
+      const files = form.getAll('files')
+      if (files.length !== 1 || form.get('fileTypes') !== form.get('type')) return respond(400, {message: 'Envoi invalide'})
+      const filename = files[0].name
+      state.checked ??= []
+      state.checked.push(filename)
+      if (filename === 'indisponible.xlsx') return respond(503, {message: 'Erreur interne'})
+      const errors = []
+      if (filename === 'avertissement.xlsx' || filename === 'erreur.xlsx') {
+        errors.push({severity: 'warning', message: 'Date en double', code: 'DUPLICATE', sheet: 'Janvier', row: 3, cell: 'B3'})
+      }
+      if (filename === 'erreur.xlsx') {
+        for (let row = 10; row <= 69; row++) {
+          errors.push({severity: 'error', message: 'Valeur incorrecte', code: 'VALUE', sheet: 'Février', row, cell: 'C' + row})
+        }
+      }
+      const validationReport = {errors, version: '2.0.0'}
+      return respond(200, {success: true, data: {files: [{filename, validationReport}]}})
+    }
+    if (pathname === '/api/declarations' && request.method === 'POST') {
+      const form = await new Response(request, {headers: {'Content-Type': request.headers['content-type']}}).formData()
+      const files = await Promise.all(form.getAll('files').map(async file => ({
+        name: file.name, sha256: createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex')
+      })))
+      state.uploads ??= []
+      state.uploads.push({type: form.get('type'), comment: form.get('comment'), fileTypes: form.getAll('fileTypes'), files})
+      if (authorization.includes('-depot-lent-') && state.uploads.length === 1) {
+        await new Promise(resolve => { state.releaseUpload = resolve })
+      }
+      const error = Object.entries(antivirusErrors).find(([name]) => authorization.includes(`-depot-${name}-`))?.[1]
+      if (error && state.uploads.length === 1) return respond(error.code, error)
+      state.receipt = {
+        id: declarationProcessingIds.declaration, code: 'DEPOT01', dataSourceType: 'SPREADSHEET', type: form.get('type'),
+        createdAt: '2026-10-19T12:00:00.000Z', processingStatus: 'QUEUED',
+        files: files.map((file, i) => ({id: `file-${i}`, filename: file.name, type: form.get('type')}))
+      }
+      return respond(201, {success: true, data: state.receipt})
+    }
+    if (pathname === declarationPath) return respond(state.receipt ? 200 : 404, {success: Boolean(state.receipt), data: state.receipt})
+  }
+  if (authorization.includes('-withdrawal-')) {
+    const file = 'declaration-synthetique.xlsx'
+    const empty = authorization.includes('-withdrawal-empty-')
+    const quick = empty || authorization.includes('-withdrawal-quick-')
+    const quickSource = quick ? quickDeclarationDetail('computed', true).source : null
+    const forbidden = role !== 'DECLARANT' || authorization.includes('-withdrawal-other-')
+    const declaration = {
+      id: declarationProcessingIds.declaration, code: 'TEST123', type: quick ? 'quick-declaration' : 'gespoint',
+      dataSourceType: quick ? 'MANUAL' : 'SPREADSHEET', createdAt: '2021-01-02T00:00:00.000Z',
+      withdrawnAt: state.withdrawnAt, processingStatus: state.withdrawnAt ? 'WITHDRAWN' : quick ? 'COMPLETED' : 'FAILED',
+      canWithdrawFile: !forbidden && !quick && !state.withdrawnAt,
+      files: quick || state.withdrawnAt ? [] : [{id: 'file', filename: file, url: '/synthetic-file.xlsx'}],
+      processingEvents: state.withdrawnAt ? [{status: 'WITHDRAWN', createdAt: state.withdrawnAt, metadata: {files: quick ? [] : [file]}}] : [],
+      source: empty ? {...quickSource, metadata: {manualQuickDeclaration: true, entriesCount: 0}, chunks: []} : quickSource
+    }
+    if (pathname === declarationPath && request.method === 'GET') return respond(200, {success: true, data: declaration})
+    if (pathname === `${declarationPath}/quick`) {
+      return !forbidden && quick && !state.withdrawnAt
+        ? respond(200, {success: true, data: {entries: empty ? [] : [{id: 'index-actuel', value: 1525}]}}) : respond(403, {message: 'Accès refusé.'})
+    }
+    if (pathname === `${declarationPath}/withdrawal/preview`) {
+      if (forbidden) return respond(403, {message: 'Accès refusé.'})
+      state.previews = (state.previews ?? 0) + 1
+      if (authorization.includes('-withdrawal-timeout-') && state.previews === 1) return respond(504, {message: 'Gateway timeout'})
+      const changes = empty ? [] : [{periodStartDate: '2021-01-01', periodEndDate: '2021-01-02',
+        before: state.conflict ? 7 : 0, after: null, pointName: 'Forage des prés'}]
+      return respond(200, {success: true, data: {previewToken: `check-${state.previews}`, changes,
+        ...(quick ? {series: empty ? [] : [{pointName: 'Forage des prés', flowType: 'PRELEVEMENT', status: 'REMOVED',
+          before: {type: 'INDEX', value: 1525, readingDate: '2026-07-10'}, after: null, periods: [], warnings: []}]}
+          : {files: [file], measurements: state.conflict ? 2 : 1})}})
+    }
+    if (pathname === declarationPath && request.method === 'DELETE') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const {previewToken} = JSON.parse(Buffer.concat(chunks).toString())
+      if (forbidden) return respond(403, {message: 'Accès refusé.'})
+      state.confirmations = [...(state.confirmations ?? []), previewToken]
+      if ((!state.conflict && authorization.includes('-withdrawal-conflict-')) || previewToken !== `check-${state.previews}`) {
+        state.conflict = true
+        return respond(409, {message: 'Les données ont changé.'})
+      }
+      state.withdrawnAt = '2026-09-11T09:30:00Z'
+      return respond(200, {success: true, data: {id: declaration.id, withdrawnAt: state.withdrawnAt}})
+    }
+    if (pathname === '/api/declarations/me/feed') return respond(200, {success: true, data: [{id: declaration.id,
+      declaration, source: declaration.source, url: `/mes-declarations/${declaration.id}`}], meta: {pagination: {hasNext: false}}})
+  }
   if (pathname === declarationPath || pathname === sourcePath) {
     state.reads.push(pathname)
     const quickScenario = ['computed', 'zero', 'first', 'volume', 'intermediate'].find(name => authorization.includes(`-quick-${name}-`))

@@ -25,12 +25,8 @@ export function buildDashboardTerritorySearch(options = {}) {
     parameters.set('year', options.year)
   }
 
-  // The API serves the historical charts by water body when origin is omitted.
-  // Use that contract for every production read, including links saved during the preview.
-  if (process.env.NEXT_PUBLIC_DEPLOY_ENV !== 'prod') {
-    if (options.origin) parameters.set('origin', options.origin)
-    if (options.flowType) parameters.set('flowType', options.flowType)
-  }
+  if (options.origin) parameters.set('origin', options.origin)
+  if (options.flowType) parameters.set('flowType', options.flowType)
 
   if (Array.isArray(options.waterBodyTypes)) {
     parameters.set(
@@ -59,6 +55,25 @@ export function buildDashboardTerritorySearch(options = {}) {
 
   const search = parameters.toString()
   return search ? `?${search}` : ''
+}
+
+export const MISSING_POINT_SEARCH_MAX_LENGTH = 200
+
+export function normalizeMissingPointsQuery(q) {
+  return typeof q === 'string' ? q.trim().slice(0, MISSING_POINT_SEARCH_MAX_LENGTH) : ''
+}
+
+export function buildMissingPointsSearch({zoneCodes, zoneId, periodType, period, q, usageId, page, pageSize}) {
+  const parameters = new URLSearchParams()
+  appendZoneSelection(parameters, {zoneCodes, zoneId})
+  if (periodType) parameters.set('periodType', periodType)
+  if (period) parameters.set('period', period)
+  const query = normalizeMissingPointsQuery(q)
+  if (query) parameters.set('q', query)
+  if (usageId) parameters.set('usageId', usageId)
+  if (page) parameters.set('page', page)
+  if (pageSize) parameters.set('pageSize', pageSize)
+  return `?${parameters}`
 }
 
 export function buildDashboardMapSearch({scope, zoneCodes, zoneId} = {}) {

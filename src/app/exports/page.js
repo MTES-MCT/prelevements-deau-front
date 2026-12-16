@@ -1,9 +1,9 @@
 import Alert from '@codegouvfr/react-dsfr/Alert'
-import Link from 'next/link'
 import {redirect} from 'next/navigation'
 
 import ExportForm from '@/components/export/export-form.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
+import {hasAnyZonePermission} from '@/lib/zone-permissions.js'
 import {
   getDataExportOptionsAction,
   listDataExportsAction
@@ -21,7 +21,7 @@ const NoExportAccess = () => (
     <Alert
       severity='info'
       title='Export non disponible'
-      description='Les exports de données sont réservés aux agents et aux administrateurs. Les déclarants et les collecteurs peuvent consulter leurs déclarations depuis leur espace.'
+      description='Les exports de données sont accessibles aux agents habilités sur une zone et aux administrateurs.'
     />
   </section>
 )
@@ -32,18 +32,11 @@ const Page = async () => {
     redirect('/login')
   }
 
-  const role = userResult.success ? userResult.data?.role : null
-  const canExport = ['ADMIN', 'INSTRUCTOR'].includes(role)
-    && userResult?.data?.permissions?.includes('export.volumes')
-  const [optionsResult, exportsResult] = canExport
-    ? await Promise.all([
-      getDataExportOptionsAction(),
-      listDataExportsAction()
-    ])
-    : [
-      null,
-      null
-    ]
+  const user = userResult.success ? userResult.data : null
+  const isAgent = ['ADMIN', 'INSTRUCTOR'].includes(user?.role)
+  const canExportVolumes = isAgent && hasAnyZonePermission(user, 'export.volumes')
+  const canExportAgency = isAgent && hasAnyZonePermission(user, 'export.agence-eau')
+  const canExport = canExportVolumes || canExportAgency
 
   return (
     <>
@@ -51,31 +44,20 @@ const Page = async () => {
 
       <main className='min-h-screen bg-[#f7f7fb] pb-12'>
         <div className='fr-container pt-8 md:pt-10'>
-          <div className='mb-6 flex flex-col gap-4 md:flex-row md:items-start md:justify-between'>
-            <div>
-              <h1 className='fr-h2 fr-mb-2w'>
-                Exports
-              </h1>
-
-              <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                Téléchargez un fichier Excel contenant les index et volumes prélevés sur les points de prélèvement de votre territoire, pour la période de votre choix.
-              </p>
-            </div>
-
-            {canExport && (
-              <Link
-                className='fr-link fr-icon-question-line fr-link--icon-left shrink-0'
-                href='/exports/aide'
-              >
-                Lexique du fichier exporté
-              </Link>
-            )}
+          <div className='mb-6'>
+            <h1 className='fr-h2 fr-mb-2w'>Exports</h1>
+            <p className='fr-text--sm fr-mb-0 text-gray-700'>
+              Téléchargez les données de prélèvement des zones auxquelles vous avez accès, au format Excel.
+            </p>
           </div>
 
           {canExport ? (
             <ExportForm
-              options={optionsResult?.success ? optionsResult.data : {}}
-              initialExports={exportsResult?.success ? exportsResult.data?.items ?? [] : []}
+              key={user.user?.id}
+              optionsPromise={getDataExportOptionsAction()}
+              historyPromise={listDataExportsAction()}
+              canExportVolumes={canExportVolumes}
+              canExportAgency={canExportAgency}
             />
           ) : (
             <NoExportAccess />

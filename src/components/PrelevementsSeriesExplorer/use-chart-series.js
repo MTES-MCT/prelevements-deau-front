@@ -9,6 +9,7 @@
 
 import {useMemo} from 'react'
 
+import {getMeasurementPrecision} from '@/lib/measurement-format.js'
 import {addCalendarIncrement, isCalendarBasedUnit, parseFrequency} from '@/utils/frequency-parsing.js'
 import {getSmallestFrequency} from '@/utils/frequency.js'
 
@@ -232,6 +233,7 @@ export function useChartSeries({
           : processTimeSeriesData(rawData, nativeFrequency)
       }
 
+      const displayPrecision = getMeasurementPrecision(param.metricTypeCode ?? param.parameter, param.unit)
       return {
         id: param.parameterId ?? paramLabel,
         label,
@@ -242,8 +244,8 @@ export function useChartSeries({
         area: isCumulative,
         nativeResolution,
         frequency: nativeFrequency,
-        minimumFractionDigits: param.minimumFractionDigits,
-        precision: param.precision ?? 0
+        minimumFractionDigits: displayPrecision === undefined ? param.minimumFractionDigits : 0,
+        precision: displayPrecision ?? param.precision ?? 0
       }
     }).filter(Boolean)
 

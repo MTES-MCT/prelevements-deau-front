@@ -2,6 +2,8 @@
 
 import {Box, Typography} from '@mui/material'
 
+import {formatMeasurementValue} from '@/lib/measurement-format.js'
+
 const STATUS_LABELS = {
   loading: 'Chargement…',
   error: 'Total indisponible'
@@ -13,8 +15,6 @@ const SelectedVolumeTotalsSummary = ({totals = [], locale = 'fr-FR'}) => {
   if (displayedTotals.length === 0) {
     return null
   }
-
-  const formatter = new Intl.NumberFormat(locale, {maximumFractionDigits: 0})
 
   return (
     <Box
@@ -39,7 +39,7 @@ const SelectedVolumeTotalsSummary = ({totals = [], locale = 'fr-FR'}) => {
             }}
           >
             {total.status === 'ready'
-              ? `${formatter.format(total.value)} m³`
+              ? `${formatMeasurementValue(total.value, 'volume', 'm³', locale)} m³`
               : STATUS_LABELS[total.status]}
           </Box>
         </Typography>

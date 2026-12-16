@@ -1,10 +1,10 @@
 import {formatDateInput, parseDateInput} from './date-range.js'
 import {withCountingCode} from './exploitation-identity.js'
 
-export function switchQuickRowValue(row, from, to) {
-  if (row.value === '') return {...row, valueDrafts: {}}
-  const valueDrafts = {...row.valueDrafts, [from]: row.value}
-  return {...row, valueDrafts, value: valueDrafts[to] ?? row.value}
+export function switchQuickRowValue(row, from, to, isCorrection = false) {
+  const valueDrafts = {...row.valueDrafts, [from]: {value: row.value, removed: row.removed}}
+  const next = valueDrafts[to] ?? {value: isCorrection ? row.value : '', removed: row.removed}
+  return {...row, valueDrafts, ...next}
 }
 
 export function createQuickEditorRows(declaration) {
@@ -37,7 +37,10 @@ export function hasQuickEditorMeasure(row) {
 }
 
 export function getQuickMeasureBadge(original, row, measurementType, originalType) {
-  if (!hasQuickEditorMeasure(row)) return original ? 'Supprimé' : null
+  if (!hasQuickEditorMeasure(row)) {
+    if (!original) return null
+    return measurementType !== originalType && !row.removed ? null : 'Supprimé'
+  }
   if (!original) return 'Ajouté'
   return measurementType !== originalType || Number(row.value) !== Number(original.value) ? 'Modifié' : null
 }
@@ -159,6 +162,9 @@ export function buildQuickEditorDraft(declaration, rows, measurementType, draftD
         after: active ? {type: measurementType, value, ...dates} : null
       })
     }
+    if (!active && original && !row.removed && measurementType !== declaration.measurementType) {
+      errors.push(`${label} — ${measurementType === 'INDEX' ? 'Saisissez le chiffre lu sur le compteur.' : 'Saisissez le volume pour la période choisie.'}`)
+    }
     if (!active) continue
     if (String(row.value).endsWith('.') || !Number.isFinite(value) || value < 0) {
       errors.push(`${label} — Renseignez une valeur positive ou nulle.`)
@@ -173,14 +179,19 @@ export function buildQuickEditorDraft(declaration, rows, measurementType, draftD
   }
 
   const changed = reviewEntries.length > 0
+  // An empty draft is never an edit. Only deliberately clearing every original
+  // measure can offer withdrawal, independently of empty optional rows.
+  const withdraw = errors.length === 0 && originalRows.size > 0 && rows.every(row => row.value === '')
+    && new Set(rows.filter(row => row.removed === true && originalRows.has(row.id)).map(row => row.id)).size === originalRows.size
   // Removed measures have no entry in the submitted values. Keep their place in the receipt.
   const receiptOrder = declaration.supportsReceiptRowOrder && reviewEntries.some(entry => !entry.after)
     ? {receiptRowOrder: rows.filter(row => row.id || hasQuickEditorMeasure(row)).map(row => row.id ? {id: row.id} : {exploitationId: row.exploitationId})}
     : {}
   return {
     changed,
+    withdraw,
     errors,
     reviewEntries,
-    payload: changed && errors.length === 0 ? {measurementType, revision: declaration.revision, ...(entries.length > 0 ? dates : {}), entries, ...receiptOrder} : null
+    payload: changed && entries.length > 0 && errors.length === 0 ? {measurementType, revision: declaration.revision, ...dates, entries, ...receiptOrder} : null
   }
 }
