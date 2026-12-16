@@ -19,7 +19,7 @@ import {useAuth} from '@/contexts/auth-context.js'
 import {useAuthMethods} from '@/contexts/auth-methods-context.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
 import {AUTH_METHODS, getLoginDestination} from '@/lib/auth-methods.js'
-import {requestMagicLinkAction} from '@/server/actions/auth.js'
+import {requestMagicLinkAction, resendMagicLinkAction} from '@/server/actions/auth.js'
 
 const AUTH_METHOD_LABELS = Object.freeze({
   [AUTH_METHODS.PASSWORD]: 'Mot de passe',
@@ -29,9 +29,85 @@ const AUTH_METHOD_LABELS = Object.freeze({
 const IMPLEMENTED_METHODS = new Set(Object.keys(AUTH_METHOD_LABELS))
 const GENERIC_LOGIN_ERROR = 'Impossible de vous connecter avec les informations saisies.'
 
+const MagicLinkConfirmation = ({email, resend, expiresAt, onRestart}) => {
+  const [now, setNow] = useState(Date.now)
+  const [availableAt, setAvailableAt] = useState(() => now + (resend?.waitSeconds ?? 0) * 1000)
+  const [sending, setSending] = useState(false)
+  const [resent, setResent] = useState(false)
+  const [error, setError] = useState(null)
+  const remaining = Math.max(0, Math.ceil((availableAt - now) / 1000))
+  const expired = expiresAt !== null && now >= expiresAt
+
+  useEffect(() => {
+    if (!expiresAt || expired) return
+    // Recompute from the deadline even when timers were paused in another tab.
+    const delay = remaining && !resent ? Math.min(1000, availableAt - now) : expiresAt - now
+    const refresh = () => setNow(Date.now())
+    const timer = window.setTimeout(refresh, Math.min(delay, expiresAt - now))
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [availableAt, expired, expiresAt, now, remaining, resent])
+
+  const handleResend = async () => {
+    const clickedAt = Date.now()
+    setNow(clickedAt)
+    if (sending || resent || clickedAt < availableAt || clickedAt >= expiresAt) return
+    setSending(true)
+    setError(null)
+    try {
+      const result = await resendMagicLinkAction(resend.id)
+      if (result.success) {
+        setResent(true)
+      } else {
+        if (result.retryAfterSeconds) {
+          setAvailableAt(Date.now() + result.retryAfterSeconds * 1000)
+        } else {
+          setError(result.message)
+        }
+      }
+    } catch {
+      setError('Impossible de contacter le serveur')
+    } finally {
+      setNow(Date.now())
+      setSending(false)
+    }
+  }
+
+  if (expired || error) {
+    return (
+      <div className='space-y-3'>
+        <Alert severity={error ? 'warning' : 'info'} title={error ?? 'La demande de connexion a expiré.'} />
+        <Button type='button' onClick={onRestart}>Demander un nouveau lien</Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className='space-y-3'>
+      <Alert
+        severity='success'
+        title={resent ? 'Demande de renvoi prise en compte' : 'Demande de connexion prise en compte'}
+        description={(
+          <>
+            Si <strong>{email}</strong> correspond à un compte autorisé, vous recevrez un email contenant un lien de connexion. Vérifiez votre boîte de réception ainsi que vos courriers indésirables.
+          </>
+        )}
+      />
+      {resend && !resent && (
+        <Button type='button' priority='secondary' disabled={sending || remaining > 0} onClick={handleResend}>
+          {sending ? 'Renvoi en cours…' : remaining ? `Renvoyer le mail (${remaining} s)` : 'Renvoyer le mail'}
+        </Button>
+      )}
+    </div>
+  )
+}
+
 const MagicLinkForm = ({email, setEmail, urlError}) => {
   const [isLoading, setIsLoading] = useState(false)
-  const [isEmailSent, setIsEmailSent] = useState(false)
+  const [confirmation, setConfirmation] = useState(null)
   const [error, setError] = useState(null)
 
   const handleSubmit = async event => {
@@ -40,12 +116,14 @@ const MagicLinkForm = ({email, setEmail, urlError}) => {
     setError(null)
 
     try {
-      const data = await requestMagicLinkAction(email)
+      // The token already exists while the first email is being sent.
+      const requestedAt = Date.now()
+      const {success, resend, message} = await requestMagicLinkAction(email)
 
-      if (data.success) {
-        setIsEmailSent(true)
+      if (success) {
+        setConfirmation({email, resend, expiresAt: resend ? requestedAt + resend.expiresInSeconds * 1000 : null})
       } else {
-        setError(data.message || 'Une erreur est survenue')
+        setError(message || 'Une erreur est survenue')
       }
     } catch {
       setError('Impossible de contacter le serveur')
@@ -54,18 +132,8 @@ const MagicLinkForm = ({email, setEmail, urlError}) => {
     }
   }
 
-  if (isEmailSent) {
-    return (
-      <Alert
-        severity='success'
-        title='Demande de connexion prise en compte'
-        description={(
-          <>
-            Si <strong>{email}</strong> correspond à un compte autorisé, vous recevrez un email contenant un lien de connexion. Vérifiez votre boîte de réception ainsi que vos courriers indésirables.
-          </>
-        )}
-      />
-    )
+  if (confirmation) {
+    return <MagicLinkConfirmation {...confirmation} onRestart={() => setConfirmation(null)} />
   }
 
   return (

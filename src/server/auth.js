@@ -165,14 +165,10 @@ const SESSION_CALLBACKS = {
   }
 }
 
-/**
- * Request a magic link to be sent to the user's email
- * @param {string} email - User's email address
- * @returns {Promise<{success: boolean, message: string}>}
- */
+const RESEND_ID = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
+
 export async function requestMagicLink(email) {
   const body = {email}
-  const requestId = randomUUID()
 
   // In dev mode, send prefixUrl so the magic link points to localhost
   // This allows using prod backend with local frontend
@@ -180,7 +176,20 @@ export async function requestMagicLink(email) {
     body.prefixUrl = process.env.NEXT_PUBLIC_FRONTEND_URL
   }
 
-  const res = await fetch(`${API_URL}/auth/request`, {
+  return postMagicLink('request', body)
+}
+
+export async function resendMagicLink(id) {
+  if (typeof id !== 'string' || !RESEND_ID.test(id)) {
+    return {success: false, message: 'Demandez un nouveau lien de connexion.'}
+  }
+
+  return postMagicLink('resend', {id})
+}
+
+async function postMagicLink(action, body) {
+  const requestId = randomUUID()
+  const res = await fetch(`${API_URL}/auth/${action}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -190,7 +199,33 @@ export async function requestMagicLink(email) {
     body: JSON.stringify(body)
   })
 
-  return res.json()
+  const data = await res.json().catch(() => null)
+  if (res.status === 429) {
+    const delay = data?.retryAfterSeconds ?? Number(res.headers.get('Retry-After'))
+    return {
+      success: false,
+      retryAfterSeconds: Number.isSafeInteger(delay) && delay > 0 ? delay : 60,
+      message: 'Trop de demandes. Veuillez patienter avant de réessayer.'
+    }
+  }
+
+  if (!res.ok || data?.success !== true) {
+    return {
+      success: false,
+      message: action === 'resend' ? 'Le renvoi est momentanément indisponible.' : 'Impossible de demander le lien de connexion. Réessayez plus tard.'
+    }
+  }
+
+  // Only expose the reference for a manual resend, never the login token.
+  const resend = data.resend
+  if (action === 'request' && typeof resend?.id === 'string' && RESEND_ID.test(resend.id)
+    && Number.isSafeInteger(resend.waitSeconds) && resend.waitSeconds >= 0
+    && Number.isSafeInteger(resend.expiresInSeconds) && resend.expiresInSeconds > resend.waitSeconds) {
+    const {id, waitSeconds, expiresInSeconds} = resend
+    return {success: true, resend: {id, waitSeconds, expiresInSeconds}}
+  }
+
+  return {success: true}
 }
 
 async function getInfo(token) {

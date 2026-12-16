@@ -54,6 +54,74 @@ test('connexion DSFR : onglets, saisie et retour sans envoi réel de mail', asyn
   await page.screenshot({path: testInfo.outputPath('connexion.png'), fullPage: true})
 })
 
+async function requestLink(page, email) {
+  await page.clock.install()
+  await page.goto('/login')
+  await page.getByRole('tab', {name: 'Lien de connexion par email'}).click()
+  await page.getByLabel('Adresse email', {exact: true}).fill(email)
+  await page.getByRole('button', {name: 'Recevoir un lien de connexion'}).click()
+  await expect(page.getByText('Demande de connexion prise en compte', {exact: true})).toBeVisible()
+  return page.getByRole('button', {name: /^Renvoyer le mail/})
+}
+
+test('renvoi du lien uniquement sur demande après 60 secondes et une seule fois', async ({page}) => {
+  const button = await requestLink(page, 'personne@example.test')
+  const actions = []
+  page.on('request', request => {
+    if (request.headers()['next-action']) actions.push(request)
+  })
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveText('Renvoyer le mail (60 s)')
+  await page.clock.fastForward(55_000)
+  await expect(button).toBeDisabled()
+  await page.clock.fastForward(5000)
+  await expect(button).toHaveText('Renvoyer le mail')
+  await expect(button).toBeEnabled()
+  expect(actions).toHaveLength(0)
+  await button.click()
+  await expect(page.getByText('Demande de renvoi prise en compte')).toBeVisible()
+  await page.clock.fastForward(60_000)
+  await expect(button).toHaveCount(0)
+  expect(actions).toHaveLength(1)
+})
+
+test('renvoi absent avec une ancienne API', async ({page}) => {
+  const button = await requestLink(page, 'legacy@example.test')
+  await page.clock.fastForward(60_000)
+  await expect(button).toHaveCount(0)
+})
+
+test('renvoi expiré, retour au formulaire avec la même adresse', async ({page}) => {
+  const button = await requestLink(page, 'expiration@example.test')
+  await page.clock.fastForward(900_000)
+  await expect(page.getByText('La demande de connexion a expiré.')).toBeVisible()
+  await expect(button).toHaveCount(0)
+  await page.getByRole('button', {name: 'Demander un nouveau lien'}).click()
+  await expect(page.getByLabel('Adresse email', {exact: true})).toHaveValue('expiration@example.test')
+})
+
+for (const email of ['rate@example.test', 'text@example.test']) {
+  test(`renvoi limité pour ${email}, respect du délai indiqué par l’API`, async ({page}) => {
+    const button = await requestLink(page, email)
+    await page.clock.fastForward(60_000)
+    await button.click()
+    await expect(button).toBeDisabled()
+    await expect(button).toHaveText('Renvoyer le mail (15 s)')
+    await page.clock.fastForward(15_000)
+    await button.click()
+    await expect(page.getByText('Demande de renvoi prise en compte')).toBeVisible()
+  })
+}
+
+test('renvoi momentanément indisponible, aucune confirmation de renvoi', async ({page}) => {
+  const button = await requestLink(page, 'unavailable@example.test')
+  await page.clock.fastForward(60_000)
+  await button.click()
+  await expect(page.getByText(/Le renvoi est momentanément indisponible/)).toBeVisible()
+  await expect(page.getByText('Demande de renvoi prise en compte')).toHaveCount(0)
+  await expect(page.getByRole('button', {name: 'Demander un nouveau lien'})).toBeVisible()
+})
+
 test('proxy Next : pages privées et sessions expirées refusées', async ({page, context}) => {
   for (const path of ['/tableau-de-bord', '/administration/journal-audit', '/mon-compte']) {
 
