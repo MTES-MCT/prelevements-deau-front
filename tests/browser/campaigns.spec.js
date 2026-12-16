@@ -413,11 +413,18 @@ test('un ancien texte libre reste sélectionné, enregistré et lisible après l
   await page.goto(responseUrl)
   const legacy = 'Mélange local : maïs, sorgho / trèfle'
   const crops = page.getByRole('button', {name: 'Cultures irriguées', exact: true}).first()
+  const openCrops = async () => {
+    await expect(crops).toBeEnabled()
+    // Keep the tap clear of the mobile toolbar, including after reload.
+    await crops.evaluate(button => button.scrollIntoView({block: 'center', behavior: 'instant'}))
+    await crops.click()
+    await expect(crops).toHaveAttribute('aria-expanded', 'true')
+  }
   await expect(crops).toHaveText(legacy)
   // Long legacy values must stay inside the mobile grid instead of widening
   // the viewport and shifting click targets under the sticky save toolbar.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
-  await crops.click()
+  await openCrops()
   await expect(page.getByRole('option', {name: legacy, exact: true})).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('option', {name: 'Blé', exact: true}).click()
   await page.keyboard.press('Escape')
@@ -437,7 +444,7 @@ test('un ancien texte libre reste sélectionné, enregistré et lisible après l
   await expect(page.getByText('Brouillon enregistré.', {exact: true})).toBeVisible()
   expect((await requests())[0].body.data.meters[0].offSeason.crops).toEqual([legacy, 'Blé'])
   await page.reload()
-  await crops.click()
+  await openCrops()
   await expect(page.getByRole('option', {name: legacy, exact: true})).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('option', {name: 'Blé', exact: true})).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Escape')

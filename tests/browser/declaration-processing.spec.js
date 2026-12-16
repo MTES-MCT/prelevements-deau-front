@@ -48,7 +48,10 @@ const workbook = {
 
 async function prepareReunionUpload(page) {
   await page.goto(frontUrl + '/mes-declarations/new')
+  const fileMode = page.getByRole('radio', {name: 'Dépôt de fichier', exact: true})
+  await expect(fileMode).toBeEnabled()
   await page.getByText('Dépôt de fichier', {exact: true}).click()
+  await expect(fileMode).toBeChecked()
   const type = page.getByRole('combobox', {name: /Type de fichier attendu/})
   const input = page.getByLabel(/Ajouter des fichiers/)
   const comment = page.getByRole('textbox', {name: /Commentaire/})
@@ -59,6 +62,26 @@ async function prepareReunionUpload(page) {
   await expect(submit).toBeEnabled()
   return {type, input, comment, submit}
 }
+
+test('le choix du dépôt attend les scripts puis ouvre le formulaire au premier clic', async ({page, context}) => {
+  await authenticate(context, 'DECLARANT', 'depot-controle')
+  const {promise, resolve} = Promise.withResolvers()
+  await page.route(`${frontUrl}/_next/static/**`, async route => {
+    if (route.request().resourceType() === 'script') await promise
+    await route.fallback()
+  })
+  const fileMode = page.getByRole('radio', {name: 'Dépôt de fichier', exact: true})
+  try {
+    await page.goto(frontUrl + '/mes-declarations/new', {waitUntil: 'commit'})
+    await expect(fileMode).toBeDisabled()
+  } finally {
+    resolve()
+  }
+  await expect(fileMode).toBeEnabled()
+  await page.getByText('Dépôt de fichier', {exact: true}).click()
+  await expect(fileMode).toBeChecked()
+  await expect(page.getByRole('combobox', {name: /Type de fichier attendu/})).toBeVisible()
+})
 
 test('dépôt Réunion lent : progression unique, formulaire verrouillé et reçu dès acceptation', async ({page, context}) => {
   const token = await authenticate(context, 'DECLARANT', 'depot-lent')
