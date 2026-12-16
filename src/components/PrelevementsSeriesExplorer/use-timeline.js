@@ -6,7 +6,7 @@ import {
   useMemo, useState, useEffect, useCallback, useRef
 } from 'react'
 
-import {format, addDays} from 'date-fns'
+import {format, addDays, startOfDay} from 'date-fns'
 import moment from 'moment'
 import {isSampleInCalendarRange} from './utils/exact-reading-range.js'
 
@@ -26,7 +26,7 @@ import {
  */
 export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = null) {
   // Collect unique day strings from samples to figure out the continuous day range.
-  const baseDates = useMemo(() => {
+  const dayDates = useMemo(() => {
     // Don't generate dense timeline if there are no samples - this prevents expensive
     // computation during data loading transitions when the map is temporarily empty
     if (!Array.isArray(timelineSamples) || timelineSamples.length === 0) {
@@ -34,11 +34,12 @@ export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = nu
     }
 
     if (rangeOverride?.start && rangeOverride?.end && rangeOverride.end > rangeOverride.start) {
-      // Build a dense list of dates from the override range to guarantee full coverage.
+      // These days are already consecutive. Don't expand them a second time
+      // or compute an unused index for every day of a multi-decade permit.
       const days = []
       let current = rangeOverride.start
       while (current <= rangeOverride.end) {
-        days.push(current)
+        days.push(startOfDay(current))
         current = addDays(current, 1)
       }
 
@@ -52,20 +53,12 @@ export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = nu
       }
     }
 
-    return [...uniqueDates]
+    const baseDates = [...uniqueDates]
       .sort()
       .map(date => moment(date).toDate())
       .filter(Boolean)
+    return fillDateGaps(baseDates).allDates
   }, [rangeOverride?.end, rangeOverride?.start, timelineSamples])
-
-  // Fill any potential gaps to get a complete array of consecutive days.
-  const {allDates: dayDates} = useMemo(() => {
-    if (baseDates.length === 0) {
-      return {allDates: []}
-    }
-
-    return fillDateGaps(baseDates)
-  }, [baseDates])
 
   // Slider works on boundaries: [start, exclusive end]. We duplicate the last day + 1 midnight to allow midnight→midnight ranges.
   const sliderDates = useMemo(() => {

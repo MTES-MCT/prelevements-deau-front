@@ -3,7 +3,7 @@
  */
 
 import {
-  addDays, differenceInCalendarDays, isSameDay, startOfDay, parseISO
+  addDays, differenceInCalendarDays, startOfDay, parseISO
 } from 'date-fns'
 import moment from 'moment'
 
@@ -395,8 +395,9 @@ export function fillDateGaps(dates) {
   // Create mapping from filled array index to original array index
   const indexMap = new Map()
   for (const [originalIdx, date] of dates.entries()) {
-    const filledIdx = allDates.findIndex(d => isSameDay(d, date))
-    if (filledIdx !== -1) {
+    // Calendar days keep the original index across 23- and 25-hour days.
+    const filledIdx = differenceInCalendarDays(date, startDate)
+    if (filledIdx >= 0 && filledIdx < allDates.length) {
       indexMap.set(filledIdx, originalIdx)
     }
   }

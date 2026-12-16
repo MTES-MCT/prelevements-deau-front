@@ -685,6 +685,7 @@ const DeclarationOverview = ({
         {declaration.comment && (
           <div className='border-t border-gray-100 pt-4'>
             <Notice
+              classes={{description: 'whitespace-pre-line break-words'}}
               description={declaration.comment}
               severity='info'
               title='Commentaire du déclarant'

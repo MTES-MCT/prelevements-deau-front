@@ -61,6 +61,17 @@ test('fillDateGaps handles consecutive dates', t => {
   t.is(result.indexMap.size, 3)
 })
 
+test('fillDateGaps garde les jours calendaires et le dernier index par date sur une longue exploitation', t => {
+  const start = new Date(1981, 0, 1)
+  const dates = Array.from({length: 20_088}, (_, index) => addDays(start, index))
+  const {allDates, indexMap} = fillDateGaps(dates)
+  t.is(allDates.length, dates.length)
+  t.deepEqual(allDates.at(-1), new Date(2035, 11, 31))
+  t.is(indexMap.get(20_087), 20_087)
+  const gap = fillDateGaps([new Date(2026, 2, 28, 12), new Date(2026, 2, 30, 8), new Date(2026, 2, 30, 23)])
+  t.deepEqual([...gap.indexMap], [[0, 0], [2, 2]])
+})
+
 test('parseLocalDate returns a local midnight Date instance', t => {
   const date = parseLocalDate('2024-09-28')
   t.truthy(date)

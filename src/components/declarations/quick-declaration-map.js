@@ -12,6 +12,7 @@ import {createMap} from '@/components/map/create-map.js'
 import {IGN_RASTER_MAX_ZOOM} from '@/components/map/ign-raster.js'
 import planIGN from '@/components/map/styles/plan-ign.json'
 import {getPointDisplayName} from '@/lib/quick-declaration-point-name.js'
+import {focusDeclarationPoint} from './quick-declaration-map-focus.js'
 
 const DEFAULT_MAP_ZOOM = 10
 const FIT_BOUNDS_MAX_ZOOM = 18
@@ -230,7 +231,7 @@ const QuickDeclarationMap = ({
   selectedPointIds = [],
   declaredPointIds = [],
   fitAllInitially = false,
-  instantFocus = false,
+  skipLongTransitions = false,
   focusRequestId = 0,
   onHoverPoint,
   onFocusPoint
@@ -317,7 +318,7 @@ const QuickDeclarationMap = ({
     map.addControl(new maplibre.NavigationControl({showCompass: false}), 'bottom-right')
 
     map.on('load', () => {
-      if (instantFocus) addFocusOverview(map, pointsWithCoordinates)
+      if (skipLongTransitions) addFocusOverview(map, pointsWithCoordinates)
       const data = buildFeatures(pointsWithCoordinates, stateRef.current)
       map.addSource('quick-declaration-points', {
         type: 'geojson',
@@ -622,7 +623,7 @@ const QuickDeclarationMap = ({
       map.remove()
       mapRef.current = null
     }
-  }, [fitAllInitially, instantFocus, pointsWithCoordinates])
+  }, [fitAllInitially, skipLongTransitions, pointsWithCoordinates])
 
   useEffect(() => {
     const map = mapRef.current
@@ -634,9 +635,11 @@ const QuickDeclarationMap = ({
     }
 
     const target = {center: coordinates, zoom: Math.max(map.getZoom(), POINT_FOCUS_ZOOM)}
-    if (instantFocus) map.jumpTo(target)
-    else map.easeTo({...target, duration: 350})
-  }, [activePointId, focusRequestId, instantFocus, pointsWithCoordinates])
+    focusDeclarationPoint(map, target, {
+      skipLongTransitions,
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    })
+  }, [activePointId, focusRequestId, skipLongTransitions, pointsWithCoordinates])
 
   const fitVisiblePoints = useCallback(() => {
     const map = mapRef.current

@@ -79,6 +79,29 @@ test('les séries du même point conservent leurs paramètres, unités et points
   t.true(articles[3].textContent.includes('Suivi commun avec 10 | Source A · 11 | Source B'))
 })
 
+test('les remarques de fonctionnement et de série restent rattachées à leur mesure', t => {
+  const source = {
+    id: 'source', type: 'DECLARATION', metadata: {nativeTemporal: true},
+    chunks: [
+      {operatingRemark: ' Pompe arrêtée ', commentaire: 'Sonde aval'},
+      {operatingRemark: '  ', commentaire: 'Sonde amont'},
+      {operatingRemark: 'Même remarque', commentaire: 'Même remarque'},
+      {}
+    ].map((notes, i) => ({
+      id: `serie-${i}`, pointPrelevementId: 'point', pointPrelevement: {id: 'point', name: 'Source test'},
+      metadata: {nativeTemporal: true, parameter: 'débit', unit: 'L/s', ...notes}
+    }))
+  }
+  const page = htmlParser.parse(renderToStaticMarkup(createElement(SourceDataDetails, {source})))
+  const articles = page.querySelectorAll('article').map(article => article.textContent)
+  t.true(articles[0].includes('Fonctionnement du point · Pompe arrêtée'))
+  t.true(articles[0].includes('Commentaire sur la série · Sonde aval'))
+  t.false(articles[1].includes('Fonctionnement du point'))
+  t.true(articles[1].includes('Commentaire sur la série · Sonde amont'))
+  t.is(articles[2].split('Même remarque').length, 2)
+  t.notRegex(articles[3], /Fonctionnement du point|Commentaire sur la série/)
+})
+
 test('une campagne affiche une fois chaque index déclaré à sa date, même lorsque les index sont égaux', t => {
   const readings = [
     reading('fin', '2026-10-31', 12400),

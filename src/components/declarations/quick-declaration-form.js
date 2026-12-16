@@ -1152,7 +1152,7 @@ const DeclarationMapPanel = ({
 
   return (
     <QuickDeclarationMapPanel
-      instantFocus
+      skipLongTransitions
       fitAllInitially={isCorrection}
       contactHref={isCorrection ? undefined : pointsContactMailto}
       points={mapPoints}

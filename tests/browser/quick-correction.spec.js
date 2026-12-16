@@ -507,6 +507,28 @@ test('le focus passe directement au point suivant sans charger les tuiles du tra
   // Only tiles around the new point, not the 58 columns between the two wells.
   expect(Math.max(...columns) - Math.min(...columns)).toBeLessThan(10)
   expect(await canvas.evaluate(node => node.isConnected)).toBe(true)
+
+  await pencil(page, '002').click()
+  await expect(quantity(page, '002')).toBeEditable()
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+  // Extra digits on this point must not restart the camera or recreate the canvas.
+  const movement = await map.evaluateHandle(element => {
+    const state = {moved: false}
+    state.observer = new MutationObserver(records => {
+      if (records.some(record => record.oldValue === 'false')) state.moved = true
+    })
+    state.observer.observe(element, {attributes: true, attributeOldValue: true, attributeFilter: ['data-map-ready']})
+    return state
+  })
+  await quantity(page, '002').fill('1')
+  await quantity(page, '002').pressSequentially('23')
+  await expect(quantity(page, '002')).toHaveValue('123')
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+  expect(await movement.evaluate(state => {
+    state.observer.disconnect()
+    return state.moved
+  })).toBe(false)
+  expect(await canvas.evaluate(node => node.isConnected)).toBe(true)
 })
 
 test('une date puis une période déplacent ensemble les mesures de deux points', async ({page, context}) => {

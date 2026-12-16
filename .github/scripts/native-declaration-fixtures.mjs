@@ -90,6 +90,9 @@ export async function handleNativeDeclarationFixture(request, send) {
   if (authorization.includes('-readonly-map-')) {
     declaration.files = ['Janvier.xlsx', 'Complément.xlsx'].map(filename => ({id: filename, filename}))
     source.chunks[0].metadata.associatedPoints = ['12 | Source partagée']
+    source.chunks[0].metadata.operatingRemark = 'Pompe arrêtée le 12 janvier'
+    source.chunks[0].metadata.commentaire = 'Volume confirmé'
+    declaration.comment = 'Dépôt synthétique\nDossier DN n°12345'
     source.chunks[0].metadata.totalWaterVolumeWithdrawn = 123.456
     for (const chunk of source.chunks) {
       chunk.pointPrelevement.coordinates = {type: 'Point', coordinates: [55.5, -21]}

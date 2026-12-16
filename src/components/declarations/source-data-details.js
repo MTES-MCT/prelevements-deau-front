@@ -689,6 +689,19 @@ const ValuesPreview = ({chunk, source}) => {
   )
 }
 
+const NativeSeriesNotes = ({metadata}) => {
+  const pointNote = typeof metadata.operatingRemark === 'string' && metadata.operatingRemark.trim()
+  const seriesNote = typeof metadata.commentaire === 'string' && metadata.commentaire.trim()
+  if (!pointNote && !seriesNote) return null
+
+  return (
+    <div className='mt-2 text-sm whitespace-pre-line break-words'>
+      {pointNote && <div><span className='font-medium'>Fonctionnement du point</span> · {pointNote}</div>}
+      {seriesNote && seriesNote !== pointNote && <div><span className='font-medium'>Commentaire sur la série</span> · {seriesNote}</div>}
+    </div>
+  )
+}
+
 const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = false, source}) => {
   const chunks = source?.chunks ?? []
   const isTelemetry = isTelemetrySource(source, declaration ?? source?.declaration)
@@ -833,7 +846,10 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
               </div>
 
               {chunk.metadata?.nativeTemporal ? (
-                <NativeValuesPreview key={`${chunk.id}-${chunk.updatedAt || ''}`} sourceId={source.id} chunk={chunk} />
+                <>
+                  <NativeSeriesNotes metadata={chunk.metadata} />
+                  <NativeValuesPreview key={`${chunk.id}-${chunk.updatedAt || ''}`} sourceId={source.id} chunk={chunk} />
+                </>
               ) : shouldShowValuesPreview(chunk, source) && (
                 <ValuesPreview chunk={chunk} source={source} />
               )}
