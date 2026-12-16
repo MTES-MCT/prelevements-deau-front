@@ -14,7 +14,7 @@ test.beforeEach(async ({page}) => {
   await page.clock.install()
 })
 
-async function authenticate(context, role, scenario = 'processing') {
+async function authenticate(context, role, scenario = '') {
   const apiToken = `browser-test-declaration-processing-${role.toLowerCase()}-${scenario}-${randomUUID()}`
   const token = await encode({
     secret: 'browser-tests-only-never-a-real-secret', maxAge: 3600,
@@ -48,7 +48,10 @@ const workbook = {
 
 async function prepareReunionUpload(page) {
   await page.goto(frontUrl + '/mes-declarations/new')
+  const fileMode = page.getByRole('radio', {name: 'Dépôt de fichier', exact: true})
+  await expect(fileMode).toBeEnabled()
   await page.getByText('Dépôt de fichier', {exact: true}).click()
+  await expect(fileMode).toBeChecked()
   const type = page.getByRole('combobox', {name: /Type de fichier attendu/})
   const input = page.getByLabel(/Ajouter des fichiers/)
   const comment = page.getByRole('textbox', {name: /Commentaire/})
@@ -59,6 +62,26 @@ async function prepareReunionUpload(page) {
   await expect(submit).toBeEnabled()
   return {type, input, comment, submit}
 }
+
+test('le choix du dépôt attend les scripts puis ouvre le formulaire au premier clic', async ({page, context}) => {
+  await authenticate(context, 'DECLARANT', 'depot-controle')
+  const {promise, resolve} = Promise.withResolvers()
+  await page.route(`${frontUrl}/_next/static/**`, async route => {
+    if (route.request().resourceType() === 'script') await promise
+    await route.fallback()
+  })
+  const fileMode = page.getByRole('radio', {name: 'Dépôt de fichier', exact: true})
+  try {
+    await page.goto(frontUrl + '/mes-declarations/new', {waitUntil: 'commit'})
+    await expect(fileMode).toBeDisabled()
+  } finally {
+    resolve()
+  }
+  await expect(fileMode).toBeEnabled()
+  await page.getByText('Dépôt de fichier', {exact: true}).click()
+  await expect(fileMode).toBeChecked()
+  await expect(page.getByRole('combobox', {name: /Type de fichier attendu/})).toBeVisible()
+})
 
 test('dépôt Réunion lent : progression unique, formulaire verrouillé et reçu dès acceptation', async ({page, context}) => {
   const token = await authenticate(context, 'DECLARANT', 'depot-lent')
@@ -154,6 +177,190 @@ for (const role of ['ADMIN', 'INSTRUCTOR', 'DECLARANT']) {
     const {reads} = await readState(context, token)
     await expectPollingStopped(page, path)
     expect((await readState(context, token)).reads).toEqual(reads)
+  })
+}
+
+async function expectIndexesAboveVolumes(figure) {
+  const panels = figure.locator('[data-panel]')
+  await expect(panels).toHaveCount(2)
+  await expect(panels.first()).toHaveAttribute('data-panel', 'indexes')
+  await expect(panels.last()).toHaveAttribute('data-panel', 'volumes')
+  const indexArea = await panels.first().boundingBox()
+  const volumeArea = await panels.last().boundingBox()
+  expect(indexArea.y).toBeLessThan(volumeArea.y)
+}
+
+for (const role of ['DECLARANT', 'INSTRUCTOR']) {
+  test(`saisie rapide ordinaire : ${role} voit le reçu entre les relevés précédent et suivant`, async ({page, context}) => {
+    await authenticate(context, role, 'quick-intermediate')
+    await page.goto(frontUrl + declarationPath(role))
+    const figure = page.getByRole('article').filter({hasText: 'Forage des prés'}).getByRole('figure')
+    const previous = figure.locator('[data-mark="index"][data-day="2026-06-12"]')
+    const current = figure.locator('[data-mark="index"][data-day="2026-07-10"]')
+    const next = figure.locator('[data-mark="index"][data-day="2026-08-08"]')
+    await expect(next).toBeVisible()
+    const [before, focus, after] = await Promise.all([previous, current, next].map(mark => mark.boundingBox()))
+    expect(before.x).toBeLessThan(focus.x)
+    expect(focus.x).toBeLessThan(after.x)
+    const bracket = figure.locator('[data-scope-range]')
+    await expect(bracket).toHaveAttribute('data-start', String(Date.parse('2026-06-12')))
+    await expect(bracket).toHaveAttribute('data-end', String(Date.parse('2026-07-10')))
+    await figure.locator('summary').click()
+    const receipt = figure.getByRole('rowgroup', {name: 'Cette déclaration', exact: true})
+    const following = figure.getByRole('rowgroup', {name: 'Déclarations suivantes', exact: true})
+    await expect(receipt.getByRole('cell', {name: '25 m³', exact: true})).toBeVisible()
+    await expect(receipt).not.toContainText('42 m³')
+    await expect(following.getByRole('cell', {name: '42 m³', exact: true})).toBeVisible()
+    await expect(following.getByRole('cell', {name: /1\s567 m³/})).toBeVisible()
+  })
+}
+
+for (const [role, scenario, expected] of [
+  ['INSTRUCTOR', 'computed', '25 m³'],
+  ['DECLARANT', 'zero', '0 m³']
+]) {
+  test(`saisie rapide ordinaire : ${role} consulte le volume de son point (${scenario})`, async ({page, context, hasTouch}) => {
+    await authenticate(context, role, 'quick-' + scenario)
+    await page.goto(frontUrl + declarationPath(role))
+    const point = page.getByRole('article').filter({hasText: 'Forage des prés'})
+    const figure = point.getByRole('figure')
+    await expectIndexesAboveVolumes(figure)
+    const indexes = figure.locator('[data-panel="indexes"]')
+    const volumes = figure.locator('[data-panel="volumes"]')
+    if (scenario === 'zero') {
+      const period = volumes.locator('button[data-mark="volume"][data-value="0"]')
+      await expect(period).toHaveAccessibleName(/0 m³/)
+      await expect(period).toHaveAttribute('data-start', '2026-06-12')
+      await expect(period).toHaveAttribute('data-end', '2026-07-10')
+      await expect(indexes.locator('button[data-mark="index"][data-value="1525"]')).toHaveCount(2)
+      await expect(volumes.locator('[data-mark="volume"]')).toHaveCount(1)
+      await expect(figure.getByRole('combobox', {name: 'Pas de temps'})).toBeVisible()
+      await period.press('Enter')
+      await expect(period).toHaveAttribute('aria-pressed', 'true')
+      await expect(figure.getByRole('tooltip')).toContainText('0 m³')
+      await period.press('Escape')
+      await expect(figure.getByRole('tooltip')).toHaveCount(0)
+
+      await figure.getByRole('combobox', {name: 'Pas de temps'}).selectOption('year')
+      const june = indexes.locator('button[data-mark="index"][data-day="2026-06-12"]')
+      const july = indexes.locator('button[data-mark="index"][data-day="2026-07-10"]')
+      const juneTarget = await june.boundingBox()
+      const julyTarget = await july.boundingBox()
+      expect(juneTarget.x + juneTarget.width).toBeLessThanOrEqual(julyTarget.x + 0.5)
+
+      for (const [mark, day, label] of [[june, '2026-06-12', '12/06/2026'], [july, '2026-07-10', '10/07/2026']]) {
+        if (hasTouch) await mark.tap()
+        else await mark.click()
+        const tooltip = indexes.getByRole('tooltip')
+        await expect(tooltip).toContainText(label)
+        await expect(tooltip).toContainText(/1\s525 m³/)
+        await expect(mark).toHaveAttribute('aria-pressed', 'true')
+        await mark.press('Escape')
+        await expect(tooltip).toHaveCount(0)
+
+        const reading = indexes.locator(`li[data-day="${day}"] > button`)
+        await reading.press('Enter')
+        await expect(tooltip).toContainText(label)
+        await expect(tooltip).toContainText(/1\s525 m³/)
+        await expect(reading).toHaveAttribute('aria-pressed', 'true')
+        await reading.press('Escape')
+        await expect(tooltip).toHaveCount(0)
+      }
+    } else {
+      await expect(indexes.locator('circle[data-mark="index"]')).toHaveCount(3)
+      await expect(volumes.locator('[data-mark="volume"]')).toHaveCount(2)
+      const mark = volumes.locator('[data-mark="volume"][data-end="2026-07-10"]')
+      await expect(mark).toHaveAttribute('data-start', '2026-06-12')
+      await expect(mark).toHaveAttribute('data-value', '25')
+      await expect(volumes.locator('[data-mark="volume"][data-start="2026-05-25"][data-end="2026-06-01"]')).toHaveAttribute('data-value', '10')
+      const current = volumes.getByRole('button', {name: /Volume prélevé.*Cette déclaration/})
+      await expect(current).toHaveAttribute('data-current', 'true')
+      const historical = indexes.getByRole('button', {name: /Index du 01\/06\/2026 · 1\s450 m³/})
+      await historical.focus()
+      await expect(figure.getByRole('tooltip')).toBeVisible()
+      await historical.press('Escape')
+      await expect(figure.getByRole('tooltip')).toHaveCount(0)
+      await historical.press('Enter')
+      await expect(historical).toHaveAttribute('aria-pressed', 'true')
+      await expect(figure.getByRole('tooltip')).toContainText(/1\s450 m³/)
+      await expect(current).toHaveAttribute('aria-pressed', 'false')
+      await expect(current).toHaveAttribute('data-current', 'true')
+      await expect(figure.getByText('Cette déclaration', {exact: true}).first()).toBeVisible()
+    }
+    const details = figure.locator(':scope > details')
+    await details.locator(':scope > summary').focus()
+    await page.keyboard.press('Enter')
+    await expect(details).toHaveAttribute('open', '')
+    await expect(details.getByRole('cell', {name: expected, exact: true})).toBeVisible()
+    await expect(details).toContainText('12/06/2026')
+    await expect(details).toContainText('10/07/2026')
+    await expect(page.getByText('Ces index proviennent d’une campagne.', {exact: false})).toHaveCount(0)
+  })
+}
+
+for (const [role, scenario] of [['INSTRUCTOR', 'volume'], ['DECLARANT', 'first']]) {
+  test(`saisie rapide ordinaire : ${role} lit chaque mesure avec sa date (${scenario})`, async ({page, context}) => {
+    await authenticate(context, role, 'quick-' + scenario)
+    await page.goto(frontUrl + declarationPath(role))
+    const figure = page.getByRole('article').filter({hasText: 'Forage des prés'}).getByRole('figure')
+    const rows = figure.locator('li[data-current]')
+    const current = rows.filter({hasText: 'Cette déclaration'})
+    const indexes = figure.locator('[data-panel="indexes"]')
+    await expect(indexes.getByRole('heading', {name: 'Index du compteur'})).toBeVisible()
+    await expect(current).toBeVisible()
+    await expect(current).toHaveAttribute('data-current', 'true')
+    await expect(figure.locator('svg[role="group"]')).toHaveCount(0)
+    if (scenario === 'volume') {
+      await expectIndexesAboveVolumes(figure)
+      const prior = rows.filter({hasText: 'Historique'})
+      await expect(rows).toHaveCount(2)
+      await expect(prior).toHaveAttribute('data-current', 'false')
+      await expect(indexes.getByRole('listitem')).toContainText('Historique')
+      await expect(prior).toContainText(/1\s450 m³/)
+      await expect(prior.locator('time[datetime="2026-06-01"]')).toBeVisible()
+      await expect(current).toContainText(/volume.*saisi/i)
+      await expect(current).toContainText('83 m³')
+      await expect(current.locator('time[datetime="2026-06-12"]')).toBeVisible()
+      await expect(current.locator('time[datetime="2026-07-10"]')).toBeVisible()
+      const historicIndex = indexes.locator('button[data-mark="index"]')
+      await expect(historicIndex).toHaveAttribute('data-current', 'false')
+      await expect(historicIndex).toHaveAttribute('data-day', '2026-06-01')
+      await historicIndex.press('Enter')
+      await expect(figure.getByRole('tooltip')).toContainText(/1\s450 m³/)
+      await expect(historicIndex).toHaveAttribute('aria-pressed', 'true')
+      await historicIndex.press('Escape')
+      await expect(figure.getByRole('tooltip')).toHaveCount(0)
+    } else {
+      await expect(rows).toHaveCount(1)
+      await expect(indexes.getByRole('listitem')).toContainText('Cette déclaration')
+      await expect(current).toContainText(/1\s525 m³/)
+      await expect(current.locator('time[datetime="2026-07-10"]')).toBeVisible()
+      await expect(figure).toContainText(/deux relevés/i)
+      await expect(figure.locator('[data-mark="volume"]')).toHaveCount(0)
+    }
+
+    const scale = figure.getByRole('combobox', {name: 'Pas de temps'})
+    const marker = figure.locator(scenario === 'volume'
+      ? '[data-panel="volumes"] button[data-calendar-mark="period"][data-current="true"]'
+      : '[data-panel="indexes"] button[data-calendar-mark="reading"][data-current="true"]')
+    const before = await marker.boundingBox()
+    await scale.selectOption('year')
+    const after = await marker.boundingBox()
+    if (scenario === 'volume') {
+      expect(after.width).toBeLessThan(before.width)
+    } else {
+      expect(Math.abs(after.x - before.x)).toBeGreaterThan(1)
+    }
+    await expect(marker).toHaveAttribute('data-current', 'true')
+    await expect(current).toContainText(scenario === 'volume' ? '83 m³' : /1\s525 m³/)
+
+    const details = figure.locator('details')
+    const toggle = details.locator('summary')
+    await toggle.press('Enter')
+    await expect(details).toHaveAttribute('open', '')
+    await expect(details.getByRole('cell', {name: scenario === 'volume' ? '83 m³' : /1\s525 m³/})).toBeVisible()
+    await toggle.press('Space')
+    await expect(details).not.toHaveAttribute('open', '')
   })
 }
 
@@ -289,4 +496,43 @@ test('une vérification sans réponse reste unique et sa réponse tardive ne per
   await expect(confirm).toBeEnabled()
   expect((await readState(context, token)).previews).toBe(2)
   expect((await readState(context, token)).confirmations).toBeUndefined()
+})
+
+test('les erreurs bloquent le dépôt Réunion jusqu’au retrait du seul fichier concerné', async ({page, context}) => {
+  const token = await authenticate(context, 'DECLARANT', 'depot-diagnostics')
+  const {input, submit} = await prepareReunionUpload(page)
+  const review = page.getByRole('region', {name: 'Vérification des fichiers'})
+  await expect(review.getByText('Valide', {exact: true})).toBeVisible()
+  await input.setInputFiles([{...workbook, name: 'avertissement.xlsx'}, {...workbook, name: 'erreur.xlsx'}])
+  await expect(review.getByText('60 erreurs')).toBeVisible()
+  await expect(review.getByText('1 avertissement', {exact: true})).toHaveCount(2)
+  await expect(submit).toBeDisabled()
+  await expect(review.getByText('Valeur incorrecte')).toHaveCount(0)
+  await review.getByText('Voir le détail', {exact: true}).last().click()
+  await expect(review.getByText('Valeur incorrecte')).toBeVisible()
+  await expect(review.getByText(/Février · 60 lignes/)).toBeVisible()
+  await review.getByRole('button', {name: 'Suivant'}).click()
+  await review.getByRole('button', {name: 'Suivant'}).click()
+  await expect(review.getByText('Cellule C69')).toBeVisible()
+  await review.getByRole('button', {name: 'Retirer erreur.xlsx'}).click()
+  await expect(submit).toBeEnabled()
+  await expect(review.getByText(/Vous pouvez soumettre la déclaration avec les avertissements/)).toBeVisible()
+  await submit.click()
+  await expect(page.getByText('Merci ! Votre déclaration a bien été enregistrée.', {exact: true})).toBeVisible()
+  const state = await readState(context, token)
+  expect(state.checked).toEqual([workbook.name, 'avertissement.xlsx', 'erreur.xlsx'])
+  expect(state.uploads[0].files.map(file => file.name)).toEqual([workbook.name, 'avertissement.xlsx'])
+})
+
+test('un contrôle indisponible bloque la soumission et le changement de format vide les résultats', async ({page, context}) => {
+  const token = await authenticate(context, 'DECLARANT', 'depot-controle')
+  const {type, input, submit} = await prepareReunionUpload(page)
+  await input.setInputFiles({...workbook, name: 'indisponible.xlsx'})
+  await expect(page.getByText('1 erreur', {exact: true})).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await type.selectOption('reunion_camion_citerne')
+  await expect(page.getByText('1 erreur', {exact: true})).toHaveCount(0)
+  await expect(submit).toHaveCount(0)
+  await expect(input).toHaveValue('')
+  expect((await readState(context, token)).uploads).toBeUndefined()
 })

@@ -1,9 +1,9 @@
 import {formatDateInput, parseDateInput} from './date-range.js'
 import {withCountingCode} from './exploitation-identity.js'
 
-export function switchQuickRowValue(row, from, to) {
+export function switchQuickRowValue(row, from, to, isCorrection = false) {
   const valueDrafts = {...row.valueDrafts, [from]: {value: row.value, removed: row.removed}}
-  const next = valueDrafts[to] ?? {value: '', removed: row.removed}
+  const next = valueDrafts[to] ?? {value: isCorrection ? row.value : '', removed: row.removed}
   return {...row, valueDrafts, ...next}
 }
 
@@ -179,14 +179,19 @@ export function buildQuickEditorDraft(declaration, rows, measurementType, draftD
   }
 
   const changed = reviewEntries.length > 0
+  // An empty draft is never an edit. Only deliberately clearing every original
+  // measure can offer withdrawal, independently of empty optional rows.
+  const withdraw = errors.length === 0 && originalRows.size > 0 && rows.every(row => row.value === '')
+    && new Set(rows.filter(row => row.removed === true && originalRows.has(row.id)).map(row => row.id)).size === originalRows.size
   // Removed measures have no entry in the submitted values. Keep their place in the receipt.
   const receiptOrder = declaration.supportsReceiptRowOrder && reviewEntries.some(entry => !entry.after)
     ? {receiptRowOrder: rows.filter(row => row.id || hasQuickEditorMeasure(row)).map(row => row.id ? {id: row.id} : {exploitationId: row.exploitationId})}
     : {}
   return {
     changed,
+    withdraw,
     errors,
     reviewEntries,
-    payload: changed && errors.length === 0 ? {measurementType, revision: declaration.revision, ...(entries.length > 0 ? dates : {}), entries, ...receiptOrder} : null
+    payload: changed && entries.length > 0 && errors.length === 0 ? {measurementType, revision: declaration.revision, ...dates, entries, ...receiptOrder} : null
   }
 }

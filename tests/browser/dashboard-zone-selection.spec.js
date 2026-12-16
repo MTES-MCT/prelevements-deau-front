@@ -64,7 +64,8 @@ async function openDashboard(page, context, role, {stations = false, holdCampaig
   } else {
     await expect(trigger.getByText(role === 'DECLARANT' ? 'Dropt' : 'Gironde', {exact: true})).toBeVisible()
   }
-  await expect.poll(async () => (await requests()).length).toBe(1)
+  // The flow chart can request its own volumes before the first poll.
+  await expect.poll(async () => (await requests()).filter(read => read.sections === 'registeredPrelevements,volumesByUsage').length).toBe(1)
   return {trigger, requests, control}
 }
 
@@ -618,7 +619,7 @@ test('un ancien lien agent conserve ses filtres statistiques et rouvre le mandat
 test('les valeurs des deux graphiques sont accessibles sans déplier de tableau', async ({page, context}) => {
   await openDashboard(page, context, 'INSTRUCTOR', {origins: true})
   const comparison = page.getByRole('region', {name: 'Évolution des volumes par origine'})
-  const monthly = page.getByRole('table', {name: 'Volumes prélevés par sous-usage'})
+  const monthly = page.getByRole('table', {name: 'Volumes prélevés par usage'})
   await expect(monthly).toContainText('Mois')
   await expect(comparison.getByRole('table', {name: 'Volumes par origine'})).toContainText('100')
   await expect(comparison.locator('summary')).toHaveCount(0)
@@ -629,7 +630,11 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
   test(`${role} compare les origines et distingue les prélèvements des rejets`, async ({page, context}) => {
     const {trigger} = await openDashboard(page, context, role, {origins: true})
     const origin = page.getByRole('combobox', {name: 'Origine du prélèvement', exact: true})
-    const year = page.getByRole('combobox', {name: 'Année', exact: true})
+    const withdrawalCard = page.locator('section').filter({has: page.getByRole('heading', {name: 'Volumes prélevés par usage', exact: true})}).last()
+    const year = withdrawalCard.getByRole('combobox', {name: 'Année', exact: true})
+    const returnCard = page.locator('section').filter({has: page.getByRole('heading', {name: 'Volumes rejetés par usage', exact: true})}).last()
+    const returnYear = returnCard.getByRole('combobox', {name: 'Année', exact: true})
+    await expect(returnYear).toHaveValue('2025')
     await expect(year).toHaveValue('2025')
     await expect(origin).toHaveValue('COURS_EAU')
     await expect(origin.getByRole('option', {name: 'Nappe', exact: true})).toHaveCount(1)
@@ -650,11 +655,16 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     await origin.selectOption('PLAN_EAU')
     await expect(origin).toHaveValue('PLAN_EAU')
     await expect(river).toBeChecked()
-    await page.getByRole('radio', {name: 'Rejets', exact: true}).click()
-    await expect(page.getByRole('heading', {name: 'Volumes rejetés par sous-usage'})).toBeVisible()
-    await expect(table).toContainText('25')
-    await page.getByRole('radio', {name: 'Prélèvements', exact: true}).click()
-    await expect(page.getByRole('heading', {name: 'Volumes prélevés par sous-usage'})).toBeVisible()
+    await expect(page.getByRole('radio', {name: /^(Rejets|Prélèvements)$/})).toHaveCount(0)
+    const returns = page.getByRole('table', {name: 'Volumes rejetés par usage', exact: true})
+    const withdrawals = page.getByRole('table', {name: 'Volumes prélevés par usage', exact: true})
+    await expect(returns).toContainText('25')
+    await expect(withdrawals).toContainText('80')
+    const returnOrigin = page.getByLabel('Origine du rejet', {exact: true})
+    await returnOrigin.selectOption('NAPPE')
+    await expect(returnOrigin).toHaveValue('NAPPE')
+    await expect(origin).toHaveValue('PLAN_EAU')
+    await expect(table).toContainText('100')
     const end = page.getByRole('slider', {name: 'Fin de la période'})
     await end.press('Home')
     await expect(page.getByText(/Le détail journalier est indisponible/)).toBeVisible()
@@ -666,12 +676,22 @@ for (const role of ['INSTRUCTOR', 'DECLARANT']) {
     await expect(page.getByText('Volumes journaliers.', {exact: true})).toBeVisible()
     await expect(figure.locator('.MuiLineChart-mark[data-series="COURS_EAU__plain"][data-index="0"]')).toBeVisible()
     await expect(table.getByRole('cell', {name: /^0(?:\s*m³)?$/})).toHaveCount(1)
-    await year.selectOption('2024')
+    await returnYear.selectOption('2024')
     await expect(year).toHaveValue('2024')
+    await expect(returnYear).toHaveValue('2024')
+    await expect(withdrawals).toContainText('50')
+    await expect(returns).toContainText('12,5')
     if (role === 'INSTRUCTOR') {
       await chooseZone(page, trigger, /Lot-et-Garonne/)
       await expect(origin).toHaveValue('DRAIN')
       await expect(origin.getByRole('option', {name: 'Plan d’eau'})).toHaveCount(0)
+      await expect(year.getByRole('option', {name: '2023'})).toHaveCount(1)
+      await expect(returns).toHaveCount(0)
+      await year.selectOption('2023')
+      await expect(returns).toContainText('25')
+      await expect(withdrawals).toHaveCount(0)
+      await expect(year).toHaveValue('2023')
+      await expect(returnYear).toHaveValue('2023')
     }
   })
 }
@@ -683,6 +703,7 @@ test('les courbes changent de territoire sans modifier le tableau de bord et ses
   await expect(select).toHaveValue(dep33)
   const histogram = page.getByLabel('Origine du prélèvement', {exact: true})
   await expect(histogram).toHaveValue('COURS_EAU')
+  await expect(page.getByLabel('Origine du rejet', {exact: true})).toHaveValue('PLAN_EAU')
   const baseline = (await requests()).length
   await select.selectOption('00000000-0000-4000-8000-000000000047')
   await expect(page.getByRole('checkbox', {name: 'Drain', exact: true})).toBeChecked()

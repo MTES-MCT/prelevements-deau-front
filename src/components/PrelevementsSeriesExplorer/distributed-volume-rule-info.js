@@ -84,7 +84,7 @@ const DistributedVolumeRuleInfo = () => {
             <li>Afficher seulement une partie de la période ne répartit pas de nouveau le volume : seules les parts correspondant aux jours visibles sont présentées.</li>
             <li>Lorsque plusieurs volumes couvrent le même jour, leurs parts sont additionnées, qu’ils concernent un seul point ou plusieurs points.</li>
             <li>En dehors des périodes couvertes par un volume, aucune valeur n’est ajoutée.</li>
-            <li>Les valeurs sont arrondies au mètre cube à l’écran, mais le calcul conserve sa précision.</li>
+            <li>Les volumes sont affichés avec une décimale au maximum. Le calcul conserve toute sa précision.</li>
           </ul>
         </section>
 

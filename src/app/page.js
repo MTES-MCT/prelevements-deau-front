@@ -26,7 +26,8 @@ const Home = async () => {
       ['pp.map.read', '/points-prelevement'],
       ['declarant.list', '/declarants'],
       ['zone.detail.read', '/zones'],
-      ['export.volumes', '/exports']
+      ['export.volumes', '/exports'],
+      ['export.agence-eau', '/exports']
     ].find(([permission]) => permissions.has(permission))?.[1]
 
     redirect(firstAccessibleRoute || '/tableau-de-bord')

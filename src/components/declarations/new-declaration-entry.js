@@ -8,6 +8,7 @@ import {useRouter} from '@bprogress/next/app'
 import {Alert} from '@codegouvfr/react-dsfr/Alert'
 import {SegmentedControl} from '@codegouvfr/react-dsfr/SegmentedControl'
 import dynamic from 'next/dynamic'
+import {useHydrated} from '@/hook/use-hydrated.js'
 
 const FormLoadingState = () => (
   <div className='flex min-h-[240px] items-center justify-center text-center' role='status'>
@@ -69,6 +70,7 @@ const NewDeclarationEntry = ({
   canCreateQuickDeclaration = true
 }) => {
   const router = useRouter()
+  const hydrated = useHydrated()
   const quickAvailable = useMemo(() => {
     if (quickDeclarationEnabled === false || !canCreateQuickDeclaration) {
       return false
@@ -245,7 +247,7 @@ const NewDeclarationEntry = ({
               label: 'Saisie rapide',
               nativeInputProps: {
                 checked: mode === 'quick',
-                disabled: fileSubmitting,
+                disabled: !hydrated || fileSubmitting,
                 onChange: () => changeMode('quick')
               }
             },
@@ -254,7 +256,7 @@ const NewDeclarationEntry = ({
               label: 'Dépôt de fichier',
               nativeInputProps: {
                 checked: mode === 'file',
-                disabled: fileSubmitting,
+                disabled: !hydrated || fileSubmitting,
                 onChange: () => changeMode('file')
               }
             }

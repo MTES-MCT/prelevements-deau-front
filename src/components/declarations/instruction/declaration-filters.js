@@ -11,6 +11,9 @@ import {
 import {Button} from '@codegouvfr/react-dsfr/Button'
 import {debounce} from 'lodash-es'
 
+import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
+import {normalizeVerificationStatuses, verificationOptions} from '@/lib/declaration-verification.js'
+
 import {
   getCanonicalTextFilterValue,
   getCanonicalTextFilterSnapshot,
@@ -264,6 +267,7 @@ const DeclarationFilters = ({filters, setFilters}) => {
     || filters.dossierNumber
     || filters.startDate
     || filters.endDate
+    || filters.verificationStatuses
     || filters.pointsToAssociate
     || serializeSelectedTypes(selectedTypes)
   )
@@ -370,8 +374,26 @@ const DeclarationFilters = ({filters, setFilters}) => {
           </div>
         </div>
 
+        <div className='min-w-0 lg:w-72'>
+          <GroupedMultiselect
+            confirmSelection
+            showCheckboxes
+            id='declarations-verification-filter'
+            label='Statut de vérification'
+            placeholder='Tous les statuts'
+            options={verificationOptions}
+            value={filters.verificationStatuses?.split(',') ?? []}
+            onChange={values => {
+              const verificationStatuses = normalizeVerificationStatuses(values)
+              if (filters.verificationStatuses !== verificationStatuses) {
+                setFiltersImmediately(previous => ({...previous, page: undefined, verificationStatuses}))
+              }
+            }}
+          />
+        </div>
+
         {hasSpreadsheetType && (
-          <div className='min-w-0 lg:justify-self-end lg:pt-7'>
+          <div className='min-w-0 lg:col-span-2'>
             <div className='fr-checkbox-group fr-mb-0'>
               <input
                 checked={pointsToAssociateOnly}

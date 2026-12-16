@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic'
 import {useNearViewport} from '@/components/ui/deferred-render.js'
 import DashboardVolumesChart from '@/components/dashboard/dashboard-volumes-chart.js'
 import {zoneTypePresentations} from '@/components/zones/zone-types.js'
-import {loadDashboardOriginComparison} from '@/lib/dashboard-client.js'
+import {loadDashboardOriginComparison, loadDashboardTerritory} from '@/lib/dashboard-client.js'
 import {getOriginChartWindow, getYearDates} from '@/lib/dashboard-origin-volumes.js'
 
 const ChartLoading = () => <p className='fr-mb-0' role='status'>Chargement du graphique…</p>
@@ -121,7 +121,7 @@ function OriginComparison({origins, byOrigin, year, showChart}) {
 
 const comparisonZoneTypes = ['SAGE', 'PTGE', 'DEPARTEMENT']
 
-function TerritoryComparison({data, zones, pageZoneId, showChart}) {
+function TerritoryComparison({data, selectedYear, zones, pageZoneId, showChart}) {
   const available = zones.filter(zone => comparisonZoneTypes.includes(zone.type))
   const [chosenId, setChosenId] = useState(null)
   const zone = available.find(item => item.id === chosenId)
@@ -129,7 +129,7 @@ function TerritoryComparison({data, zones, pageZoneId, showChart}) {
     ?? available.find(item => item.id === pageZoneId)
     ?? available[0]
   const zoneId = zone?.id
-  const {flowType, selectedYear} = data
+  const {flowType} = data
   const usePageData = zoneId === pageZoneId
   const [response, setResponse] = useState(null)
   const [attempt, setAttempt] = useState(0)
@@ -162,7 +162,7 @@ function TerritoryComparison({data, zones, pageZoneId, showChart}) {
               <button type='button' className='fr-btn fr-btn--secondary fr-btn--sm' onClick={() => setAttempt(n => n + 1)}>Réessayer</button>
             </div>
           ) : current?.result ? (
-            <OriginComparison key={key} byOrigin={current.result.byOrigin} origins={current.result.originOptions} showChart={showChart} year={current.result.selectedYear} />
+            <OriginComparison key={key} byOrigin={current.result.selectedYear === selectedYear ? current.result.byOrigin : []} origins={current.result.originOptions} showChart={showChart} year={selectedYear} />
           ) : <p role='status'>Chargement des courbes…</p>}
         </>
       ) : <p>Aucun SAGE, PTGE ou département accessible pour ces courbes.</p>}
@@ -170,50 +170,114 @@ function TerritoryComparison({data, zones, pageZoneId, showChart}) {
   )
 }
 
-export default function DashboardOriginVolumes({data, zones, pageZoneId, isLoading, onFlowChange, onOriginChange, onYearChange}) {
-  const {containerRef, shouldRender} = useNearViewport('400px 0px')
-  const {originOptions, flowType, selectedOrigin, selectedYear, yearOptions} = data
-  const withdrawn = flowType !== 'REJET'
-  const chart = withdrawn ? data.charts?.withdrawn : data.charts?.discharged
+const histogramTitles = {
+  PRELEVEMENT: 'Volumes prélevés par usage',
+  REJET: 'Volumes rejetés par usage'
+}
+
+function OriginHistogram({data, flow, year, yearOptions, isLoading, isOriginLoading, onOriginChange, onYearChange, error, onRetry}) {
+  const withdrawn = flow === 'PRELEVEMENT'
+  const chartKey = withdrawn ? 'withdrawn' : 'discharged'
+  const id = `dashboard-${chartKey}-origin`
+  const yearId = withdrawn ? 'dashboard-volume-year' : 'dashboard-discharged-year'
+  const {originOptions = [], selectedOrigin} = data ?? {}
   return (
-    <div aria-busy={isLoading}>
-      <div className='mt-6 flex flex-wrap items-end gap-x-8 gap-y-3'>
-        <fieldset className='mb-0' disabled={isLoading}>
-          <legend className='fr-label mb-2'>Type de volume</legend>
-          <div className='flex gap-4'>
-            {[['PRELEVEMENT', 'Prélèvements'], ['REJET', 'Rejets']].map(([code, label]) => (
-              <label key={code} className='flex items-center gap-2'>
-                <input checked={flowType === code} name='dashboard-volume-flow' type='radio' onChange={() => onFlowChange(code)} />
-                {label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <div className='fr-select-group mb-0'>
-          <label className='fr-label' htmlFor='dashboard-volume-year'>Année</label>
-          <select className='fr-select' disabled={isLoading || !yearOptions.length} id='dashboard-volume-year' value={selectedYear ?? ''} onChange={event => onYearChange(Number(event.target.value))}>
-            {!yearOptions.length && <option value=''>Aucune année disponible</option>}
-            {yearOptions.map(year => <option key={year} value={year}>{year}</option>)}
-          </select>
+    <DashboardVolumesChart
+      chart={data && data.selectedYear === year ? data.charts?.[chartKey] : null}
+      emptyState={data ? null : error ? (
+        <div role='alert'>
+          <p>{error}</p>
+          <button type='button' className='fr-btn fr-btn--secondary fr-btn--sm' onClick={onRetry}>Réessayer</button>
         </div>
-      </div>
-      <DashboardVolumesChart
-        chart={chart}
-        filterControls={(
-          <div className='fr-select-group mb-0 md:max-w-sm'>
-            <label className='fr-label' htmlFor='dashboard-volume-origin'>Origine du prélèvement</label>
-            <select className='fr-select' disabled={isLoading || !originOptions.length} id='dashboard-volume-origin' value={selectedOrigin ?? ''} onChange={event => onOriginChange(event.target.value)}>
-              {!selectedOrigin && <option value=''>Aucune origine disponible</option>}
-              {originOptions.map(({code, label}) => <option key={code} value={code}>{label}</option>)}
+      ) : <ChartLoading />}
+      filterControls={(
+        <div className='flex max-w-full flex-wrap items-end gap-x-4 gap-y-3'>
+          <div className='fr-select-group fr-mb-0'>
+            <label className='fr-label' htmlFor={yearId}>Année</label>
+            <select className='fr-select' disabled={isLoading || !yearOptions.length} id={yearId} value={year ?? ''} onChange={onYearChange}>
+              {!yearOptions.length && <option value=''>Aucune année disponible</option>}
+              {yearOptions.map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </div>
-        )}
-        selectedYear={selectedYear}
-        subtitle='Volumes mensuels déclarés sur Partageons l’Eau pour l’origine sélectionnée, en m³.'
-        title={withdrawn ? 'Volumes prélevés par sous-usage' : 'Volumes rejetés par sous-usage'}
-      />
+          {data && (
+            <div className='fr-select-group fr-mb-0 min-w-0 max-w-full'>
+              <label className='fr-label' htmlFor={id}>{withdrawn ? 'Origine du prélèvement' : 'Origine du rejet'}</label>
+              <select className='fr-select' disabled={isLoading || isOriginLoading || !originOptions.length} id={id} value={selectedOrigin ?? ''} onChange={event => onOriginChange(event.target.value)}>
+                {!selectedOrigin && <option value=''>Aucune origine disponible</option>}
+                {originOptions.map(({code, label}) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+      selectedYear={year}
+      subtitle='Volumes mensuels déclarés sur Partageons l’Eau pour l’origine sélectionnée, en m³.'
+      title={histogramTitles[flow]}
+    />
+  )
+}
+
+export default function DashboardOriginVolumes({data, zones, pageZoneId, scope, zoneId, zoneCodes, isLoading, onOriginChange, onYearChange}) {
+  const {containerRef, shouldRender} = useNearViewport('400px 0px')
+  const otherFlow = data.flowType === 'REJET' ? 'PRELEVEMENT' : 'REJET'
+  const [choice, setChoice] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const [response, setResponse] = useState(null)
+  const zonesKey = zoneCodes?.join(',')
+  const {selectedYear} = data
+  const chartKey = JSON.stringify([scope, zoneId, zonesKey, otherFlow, selectedYear])
+  const otherOrigin = choice?.chartKey === chartKey ? choice.origin : 'auto'
+  const key = JSON.stringify([chartKey, otherOrigin, attempt])
+  useEffect(() => {
+    const controller = new AbortController()
+    const codes = zonesKey?.split(',').filter(Boolean)
+    loadDashboardTerritory({
+      zoneId, zoneCodes: codes, flowType: otherFlow, origin: otherOrigin, year: selectedYear,
+      includePoints: false, sections: ['volumesByUsage']
+    }, {signal: controller.signal}).then(result => {
+      if (controller.signal.aborted) return
+      const sameZones = codes ? (result.selectedZoneCodes ?? []).toSorted().join(',') === codes.toSorted().join(',')
+        : result.selectedZoneId === zoneId
+      if (result.scope !== scope || !sameZones) throw new Error('Le périmètre a changé. Rechargez le tableau de bord.')
+      setResponse({key, chartKey, data: result.volumesByUsage})
+    }).catch(error => { if (!controller.signal.aborted) setResponse({key, error: error.message}) })
+    return () => controller.abort()
+  }, [scope, zoneId, zonesKey, otherFlow, otherOrigin, selectedYear, key, chartKey])
+
+  const current = response?.key === key ? response : null
+  const other = response?.chartKey === chartKey ? response.data : null
+  const yearOptions = [...new Set([...data.yearOptions, ...(other?.yearOptions ?? [])])].sort((a, b) => b - a)
+  const year = selectedYear ?? other?.selectedYear
+  const withdrawals = data.flowType === 'PRELEVEMENT' ? data : other
+  function changeYear(event) {
+    const value = Number(event.target.value)
+    // Keep an available flow as the primary read: the API falls back to its latest year otherwise.
+    onYearChange(value, data.yearOptions.includes(value) ? data.flowType : otherFlow)
+  }
+  return (
+    <div aria-busy={isLoading}>
+      {['PRELEVEMENT', 'REJET'].map(flow => {
+        const primary = flow === data.flowType
+        return (
+          <OriginHistogram
+            key={flow}
+            data={primary ? data : other}
+            flow={flow}
+            year={year}
+            yearOptions={yearOptions}
+            isLoading={isLoading}
+            isOriginLoading={!primary && !current}
+            error={primary ? null : current?.error}
+            onRetry={() => setAttempt(n => n + 1)}
+            onOriginChange={primary ? onOriginChange : origin => setChoice({chartKey, origin})}
+            onYearChange={changeYear}
+          />
+        )
+      })}
       <div ref={containerRef}>
-        <TerritoryComparison data={data} zones={zones} pageZoneId={pageZoneId} showChart={shouldRender} />
+        {withdrawals && (
+          <TerritoryComparison data={withdrawals} selectedYear={year} zones={zones} pageZoneId={pageZoneId} showChart={shouldRender} />
+        )}
       </div>
     </div>
   )

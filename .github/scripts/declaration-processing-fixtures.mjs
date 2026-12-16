@@ -113,6 +113,26 @@ export async function handleDeclarationProcessingFixture(request, send) {
       preparation.finished = true
       return respond(authorization.includes('-depot-unavailable-') ? 503 : 204)
     }
+    if (pathname === '/api/declarations/validate-files' && request.method === 'POST') {
+      const form = await new Response(request, {headers: {'Content-Type': request.headers['content-type']}}).formData()
+      const files = form.getAll('files')
+      if (files.length !== 1 || form.get('fileTypes') !== form.get('type')) return respond(400, {message: 'Envoi invalide'})
+      const filename = files[0].name
+      state.checked ??= []
+      state.checked.push(filename)
+      if (filename === 'indisponible.xlsx') return respond(503, {message: 'Erreur interne'})
+      const errors = []
+      if (filename === 'avertissement.xlsx' || filename === 'erreur.xlsx') {
+        errors.push({severity: 'warning', message: 'Date en double', code: 'DUPLICATE', sheet: 'Janvier', row: 3, cell: 'B3'})
+      }
+      if (filename === 'erreur.xlsx') {
+        for (let row = 10; row <= 69; row++) {
+          errors.push({severity: 'error', message: 'Valeur incorrecte', code: 'VALUE', sheet: 'Février', row, cell: 'C' + row})
+        }
+      }
+      const validationReport = {errors, version: '2.0.0'}
+      return respond(200, {success: true, data: {files: [{filename, validationReport}]}})
+    }
     if (pathname === '/api/declarations' && request.method === 'POST') {
       const form = await new Response(request, {headers: {'Content-Type': request.headers['content-type']}}).formData()
       const files = await Promise.all(form.getAll('files').map(async file => ({
@@ -183,6 +203,8 @@ export async function handleDeclarationProcessingFixture(request, send) {
   }
   if (pathname === declarationPath || pathname === sourcePath) {
     state.reads.push(pathname)
+    const quickScenario = ['computed', 'zero', 'first', 'volume', 'intermediate'].find(name => authorization.includes(`-quick-${name}-`))
+    if (quickScenario) return respond(200, {success: true, data: quickDeclarationDetail(quickScenario, pathname === declarationPath)})
     const declaration = {
       id: declarationProcessingIds.declaration, code: 'TEST123', dataSourceType: 'SPREADSHEET',
       type: 'gespoint', declarationType: {name: 'Fichier synthétique'}, createdAt: '2026-10-19T12:00:00.000Z',

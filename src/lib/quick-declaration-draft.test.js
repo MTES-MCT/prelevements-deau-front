@@ -153,18 +153,40 @@ test('une seule borne historique divergente demande une période complète ; le 
   t.true(requiresDateSelection)
   t.deepEqual(dates, {readingDate: '', periodStartDate: '', periodEndDate: ''})
   t.true(getQuickEditorInitialDates({...volumes, requiresDateSelection: true}).requiresDateSelection)
-  rows[0].removed = true
+  Object.assign(rows[0], {value: '', removed: true})
   t.is(build(mixed, rows).payload, null)
   const period = {periodStartDate: '2026-01-01', periodEndDate: '2026-01-20'}
   const {reviewEntries} = build(mixed, rows, 'VOLUME', period)
   t.deepEqual(reviewEntries.map(({before, after}) => [before.periodEndDate, after]), [['2026-01-15', null]])
-  rows[1].removed = true
+  Object.assign(rows[1], {value: '', removed: true})
   const empty = build(mixed, rows)
-  t.deepEqual(empty.payload, {measurementType: 'VOLUME', revision: 2, entries: [], receiptRowOrder: [{id: 'a'}, {id: 'b'}]})
-  const olderServer = build({...mixed, supportsReceiptRowOrder: undefined}, rows)
-  t.deepEqual(olderServer.payload, {measurementType: 'VOLUME', revision: 2, entries: []})
+  t.true(empty.withdraw)
+  t.is(empty.payload, null)
   t.deepEqual(empty.errors, [])
   t.true(empty.reviewEntries.every(entry => entry.after === null))
+})
+
+test('seul l’effacement explicite de toutes les valeurs propose la suppression, même avec des comptages initialement vides', t => {
+  const record = {...declaration, emptyEntries: [otherCounting]}
+  const rows = createQuickEditorRows(record)
+  Object.assign(rows[0], {value: '', removed: true})
+  const partial = build(record, rows)
+  t.false(partial.withdraw)
+  t.deepEqual(partial.payload.entries.map(entry => entry.value), [0])
+  for (const value of ['', '5.', 'invalide']) {
+    rows[1].value = value
+    const draft = build(record, rows)
+    t.false(draft.withdraw)
+    t.is(draft.payload, null)
+  }
+  Object.assign(rows[1], {value: '', removed: true})
+  t.false(build(record, rows.slice(1)).withdraw)
+  t.true(build(record, rows).withdraw)
+  t.is(build(record, rows).payload, null)
+  rows[2].value = '0'
+  t.false(build(record, rows).withdraw)
+  t.is(build(record, rows).payload.entries[0].value, 0)
+  t.false(build({...declaration, entries: []}, []).withdraw)
 })
 
 test('le périmètre fixe affiche le comptage vide dès le départ et ignore les exploitations extérieures', t => {
@@ -198,10 +220,11 @@ test('effacer un ancien comptage puis le rétablir garde son identité et sa dat
     countingCode: '001', compteurId: 'meter', compteurName: 'M-100'}], emptyEntries: [declaration.entries[0]]}
   const rows = createQuickEditorRows(old)
   t.is(rows.length, 1)
-  rows[0].value = ''
-  t.deepEqual(build(old, rows).payload.entries, [])
+  Object.assign(rows[0], {value: '', removed: true})
+  t.true(build(old, rows).withdraw)
+  t.is(build(old, rows).payload, null)
   t.is(build(old, rows).reviewEntries[0].after, null)
-  rows[0].value = '12'
+  Object.assign(rows[0], {value: '12', removed: false})
   const {payload, reviewEntries} = build(old, rows, 'INDEX', {readingDate: '2026-01-21'})
   t.is(payload.entries[0].id, 'a')
   t.is(payload.entries[0].exploitationId, null)
@@ -230,12 +253,12 @@ test('la carte déduplique les points physiques et limite ses géométries au p�
 
 test('convertir préserve les brouillons de chaque type, y compris un ajout à zéro et un retrait', t => {
   const rows = createQuickEditorRows({...declaration, emptyEntries: [otherCounting]})
-  rows[1].removed = true
   rows[2].value = '3'
   const dates = {...getQuickEditorInitialDates(declaration).dates, readingDate: '2026-01-16'}
-  const converted = rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME'))
+  const converted = rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME', true))
   t.is(build(declaration, converted, 'VOLUME', dates).payload, null)
-  converted[0].value = '10'
+  t.deepEqual(converted.map(row => row.value), ['10', '0', '3'])
+  Object.assign(converted[1], {value: '', removed: true})
   converted[2].value = '0'
   Object.assign(dates, {periodStartDate: '2026-01-05', periodEndDate: '2026-01-07'})
   const {payload, reviewEntries} = build(declaration, converted, 'VOLUME', dates)
@@ -245,30 +268,44 @@ test('convertir préserve les brouillons de chaque type, y compris un ajout à z
   t.deepEqual(reviewEntries.map(row => [row.before?.type, row.after?.type]), [['INDEX', 'VOLUME'], ['INDEX', undefined], [undefined, 'VOLUME']])
   t.is(reviewEntries[2].after.periodEndDate, dates.periodEndDate)
   t.is(reviewEntries[1].before.value, 0)
-  const restored = converted.map(row => switchQuickRowValue(row, 'VOLUME', 'INDEX'))
+  const restored = converted.map(row => switchQuickRowValue(row, 'VOLUME', 'INDEX', true))
+  t.deepEqual(restored.map(row => row.value), ['10', '0', '3'])
   const draft = build(declaration, restored, 'INDEX', dates)
   t.is(draft.payload.readingDate, '2026-01-16')
   t.false(Object.hasOwn(draft.payload, 'periodStartDate'))
   t.deepEqual(draft.reviewEntries[2].after, {type: 'INDEX', readingDate: '2026-01-16', value: 3})
-  t.deepEqual(build(declaration, restored.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME')), 'VOLUME', dates).payload, payload)
+  t.deepEqual(build(declaration, restored.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME', true)), 'VOLUME', dates).payload, payload)
 })
 
-test('une déclaration en volumes convertie en index utilise une seule nouvelle date', t => {
-  const rows = createQuickEditorRows(volumes).map(row => switchQuickRowValue(row, 'VOLUME', 'INDEX'))
+test('passer une déclaration en index reporte chaque volume, même zéro, puis permet de retirer des mesures', t => {
+  const initial = createQuickEditorRows({...volumes, emptyEntries: [otherCounting]})
+  const convert = row => switchQuickRowValue(row, 'VOLUME', 'INDEX', true)
+  const rows = initial.map(convert)
+  t.deepEqual(rows.map(row => row.value), ['10', '0', ''])
+  t.is(build(volumes, rows, 'INDEX').payload, null)
   const dates = {...getQuickEditorInitialDates(volumes).dates, readingDate: '2026-01-18'}
-  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
-  rows[0].value = '25'
-  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
-  rows[1].value = '26'
+  t.deepEqual(build(volumes, rows, 'INDEX', dates).payload.entries.map(row => [row.id, row.value]), [['a', 10], ['b', 0]])
+  Object.assign(rows[0], {value: '', removed: true})
   const {payload, reviewEntries} = build(volumes, rows, 'INDEX', dates)
   t.is(payload.readingDate, '2026-01-18')
   t.false(Object.hasOwn(payload, 'periodEndDate'))
-  t.deepEqual(reviewEntries.map(row => [row.before.type, row.after.type, row.after.readingDate]), [
-    ['VOLUME', 'INDEX', '2026-01-18'], ['VOLUME', 'INDEX', '2026-01-18']
+  t.deepEqual(payload.entries.map(row => [row.id, row.value]), [['b', 0]])
+  t.deepEqual(reviewEntries.map(row => [row.before.type, row.after?.type, row.after?.readingDate]), [
+    ['VOLUME', undefined, undefined], ['VOLUME', 'INDEX', '2026-01-18']
   ])
+  const restored = rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME', true))
+  t.deepEqual(restored.map(row => row.value), ['10', '0', ''])
+  t.deepEqual(build(volumes, restored.map(convert), 'INDEX', dates).payload, payload)
+  rows[1].value = ''
+  t.false(build(volumes, rows, 'INDEX', dates).withdraw)
+  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
+  rows[1].removed = true
+  t.true(build(volumes, rows, 'INDEX', dates).withdraw)
+  t.is(build(volumes, rows, 'INDEX', dates).payload, null)
+  t.false(build(volumes, rows.map(row => switchQuickRowValue(row, 'INDEX', 'VOLUME', true))).withdraw)
 })
 
-test('chaque type conserve son propre brouillon, une valeur doit être ressaisie lors de la conversion', t => {
+test('en création, chaque type conserve son propre brouillon et le nouveau type démarre vide', t => {
   for (const [from, to] of [['INDEX', 'VOLUME'], ['VOLUME', 'INDEX']]) {
     const switched = switchQuickRowValue({...otherCounting, value: '20'}, from, to)
     const cleared = switchQuickRowValue({...switched, value: '', removed: true}, to, from)

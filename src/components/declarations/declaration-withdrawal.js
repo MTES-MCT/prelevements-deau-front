@@ -6,22 +6,21 @@ import {Alert} from '@codegouvfr/react-dsfr/Alert'
 import {Button} from '@codegouvfr/react-dsfr/Button'
 import {useModalTriggerReady} from '@/hook/use-modal-trigger-ready.js'
 import {createModal} from '@codegouvfr/react-dsfr/Modal'
-import {DeclarationReviewDialog, DeclarationReviewSeries} from './quick-declaration-review.js'
+import {DeclarationReviewDialog} from './quick-declaration-review.js'
+import {WithdrawalSeries} from './declaration-review-series.js'
 import {WITHDRAWAL_PREVIEW_TIMEOUT_MS} from '@/lib/declaration.js'
-import {formatReviewPeriod, formatReviewVolume} from '@/lib/quick-declaration-review.js'
+import {describeQuickWithdrawal, formatReviewPeriod, formatReviewVolume} from '@/lib/quick-declaration-review.js'
 import {previewDeclarationWithdrawalAction, withdrawDeclarationAction} from '@/server/actions/declarations.js'
 
-function WithdrawalImpact({preview}) {
-  const {changes = [], files, measurements, series = []} = preview
+function FileWithdrawalImpact({preview}) {
+  const {changes = [], files, measurements} = preview
   return <>
     {files?.length > 0 && <>
       <h3 className='fr-h6'>Fichiers qui seront supprimés</h3>
       <ul>{files.map((name, i) => <li key={i}>{name}</li>)}</ul>
     </>}
     {measurements != null && <p>{measurements === 0 ? 'Aucune valeur issue du fichier à retirer.' : `${measurements} valeur${measurements > 1 ? 's' : ''} issue${measurements > 1 ? 's' : ''} du fichier à retirer.`}</p>}
-    {series.length > 0 && <DeclarationReviewSeries series={series} originalDates={{}} />}
-    {!files && !series.length && <p>Cette déclaration ne contient plus de mesure active.</p>}
-    {changes.length > 0 && <details className='fr-mb-2w' open={!series.length}>
+    {changes.length > 0 && <details className='fr-mb-2w' open>
       <summary>Volumes concernés par la suppression</summary>
       <ul>{changes.map((change, i) => <li key={i}>
         {change.pointName && <strong>{change.pointName} · </strong>}
@@ -31,7 +30,7 @@ function WithdrawalImpact({preview}) {
   </>
 }
 
-export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
+export default function DeclarationWithdrawal({declaration, onWithdrawn, returnHref}) {
   const id = useId().replaceAll(':', '')
   const modal = useMemo(() => createModal({id: `withdraw-declaration-${id}`, isOpenedByDefault: false}), [id])
   const ready = useModalTriggerReady(modal)
@@ -42,9 +41,14 @@ export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
   const [error, setError] = useState(null)
   const lock = useRef(false)
   const checkInFlight = useRef(false)
+  const quick = preview && !preview.files ? describeQuickWithdrawal(preview.series ?? []) : null
 
   function archive(data) {
     modal.close()
+    if (returnHref) {
+      window.location.replace(returnHref)
+      return
+    }
     onWithdrawn({...declaration, withdrawnAt: data.withdrawnAt, processingStatus: 'WITHDRAWN', files: [],
       processingEvents: [{status: 'WITHDRAWN', metadata: {files: preview?.files ?? []}}]})
     router.refresh()
@@ -97,13 +101,29 @@ export default function DeclarationWithdrawal({declaration, onWithdrawn}) {
   }
 
   return <>
-    <Button disabled={!ready} size='small' priority='tertiary' iconId='fr-icon-delete-line' nativeButtonProps={modal.buttonProps} onClick={() => check()}>
-      Supprimer ma déclaration
-    </Button>
+    {returnHref ? (
+      <div className='fr-mt-3w'>
+        <p role='status'>Toutes les valeurs ont été effacées. Si vous confirmez, la déclaration sera supprimée.</p>
+        <div className='flex flex-wrap items-center gap-3'>
+          <Button disabled={!ready} iconId='fr-icon-delete-line' nativeButtonProps={modal.buttonProps} onClick={() => check()}>
+            Supprimer la déclaration
+          </Button>
+          <Button priority='secondary' linkProps={{href: returnHref}}>Annuler</Button>
+        </div>
+      </div>
+    ) : (
+      <Button disabled={!ready} size='small' priority='tertiary' iconId='fr-icon-delete-line' nativeButtonProps={modal.buttonProps} onClick={() => check()}>
+        Supprimer ma déclaration
+      </Button>
+    )}
     <DeclarationReviewDialog modal={modal} action='delete' onConfirm={remove} pending={pending}
-      disabled={!preview || checking} error={preview ? error : null} subtitle={declaration.code && `Déclaration n°${declaration.code}`}>
+      disabled={!preview || checking} error={preview ? error : null}
+      subtitle={quick ? <strong>{quick.title}</strong> : declaration.code && `Déclaration n°${declaration.code}`}>
       {checking && <p role='status'>Vérification des conséquences de la suppression…</p>}
-      {preview && <WithdrawalImpact preview={preview} />}
+      {preview?.files && <FileWithdrawalImpact preview={preview} />}
+      {quick && (quick.rows.length > 0
+        ? <WithdrawalSeries rows={quick.rows} showDates={quick.showDates} />
+        : <p>Cette déclaration ne contient plus de mesure active.</p>)}
       {!checking && !preview && error && <>
         <Alert className='fr-mb-2w' severity='error' title='Vérification impossible' description={error} />
         <Button priority='secondary' onClick={() => check()}>Réessayer la vérification</Button>

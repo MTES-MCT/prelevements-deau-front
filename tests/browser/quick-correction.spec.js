@@ -10,6 +10,40 @@ test.use({ignoreHTTPSErrors: true, reducedMotion: 'reduce'})
 
 const correctionReview = page => page.getByRole('dialog', {name: 'Vérifiez vos modifications'})
 const reviewPoint = (review, code) => review.getByRole('region', {name: new RegExp(`Forage des Prés.*${code}`)})
+const withdraw = scope => scope.getByRole('button', {name: 'Supprimer la déclaration', exact: true})
+const withdrawalMessage = 'Toutes les valeurs ont été effacées. Si vous confirmez, la déclaration sera supprimée.'
+const declarationPath = `/api/declarations/${ids.declaration}`
+
+async function openWithdrawal(page, state, title) {
+  await expect(page.getByText(withdrawalMessage, {exact: true})).toBeVisible()
+  await expect(page.getByRole('button', {name: 'Valider les modifications'})).toHaveCount(0)
+  await expect(page.getByRole('link', {name: 'Annuler', exact: true})).toHaveAttribute('href', `/mes-declarations/${ids.declaration}`)
+  await withdraw(page).click()
+  const modal = page.getByRole('dialog', {name: 'Supprimer cette déclaration ?'})
+  await expect(modal).toContainText(`${title} – ce qui sera supprimé`)
+  await expect(withdraw(modal)).toBeEnabled()
+  await expect(modal.locator('details, table')).toHaveCount(0)
+  await expect(modal).not.toContainText(/Volume (retiré|calculé|du)|Volumes concernés|Avant :|Après :|Recalculé/)
+  const preview = await state()
+  expect(preview.requests.at(-1)).toEqual({method: 'POST', path: `${declarationPath}/withdrawal/preview`, body: {}})
+  expect(preview.withdrawnAt).toBeUndefined()
+  return modal
+}
+
+async function confirmWithdrawal(page, modal, state) {
+  const {withdrawalToken} = await state()
+  await withdraw(modal).click()
+  await expect(page).toHaveURL(`${front}/mes-declarations/${ids.declaration}`)
+  await expect(page.getByText('Déclaration supprimée', {exact: true})).toBeVisible()
+  await expect(page.getByText('La déclaration a été modifiée.')).toHaveCount(0)
+  await expect(page.getByRole('link', {name: 'Modifier ma déclaration'})).toHaveCount(0)
+  const {withdrawnAt, requests} = await state()
+  expect(withdrawnAt).toBeTruthy()
+  expect(requests.filter(request => request.method === 'DELETE')).toEqual([
+    {method: 'DELETE', path: declarationPath, body: {previewToken: withdrawalToken}}
+  ])
+  expect(requests.some(request => request.body.entries?.length === 0)).toBe(false)
+}
 
 function quantity(page, code, type = 'Index') {
   return page.getByRole('textbox', {name: new RegExp(`^${type} \\(m³\\) — .+Code comptage : ${code}\\b`)})
@@ -206,12 +240,34 @@ test('un dépôt fichier conserve la demande de modification de points', async (
   await expect(page.getByRole('dialog', {name: /Demande d['’]ajout ou modification de points/})).toBeVisible()
 })
 
-test('le déclarant peut convertir et retirer la dernière ligne, l’administration reste en lecture', async ({page, context}) => {
+test('la correction du relevé du 27 octobre garde la saisie initiale et affiche le volume de la période choisie', async ({page, context}) => {
+  await page.clock.setFixedTime(new Date('2026-10-29T12:00:00Z'))
+  const state = await session(context, 'DECLARANT', 'october')
+  await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
+  const date = page.getByLabel('Date du relevé d’index')
+  const review = correctionReview(page)
+  const point = reviewPoint(review, '001')
+  for (const [day, value, volume] of [['23', '213000', '142'], ['27', '214000', '1 142']]) {
+    await date.fill(`2026-10-${day}`)
+    await fillMeasurement(page, '001', value)
+    await expect(page.getByText('Saisie initiale du 27/10/2026 – Index (m³) : 213 785', {exact: true})).toBeVisible()
+    await page.getByRole('button', {name: 'Valider les modifications', exact: true}).click()
+    await expect(review).toContainText(`Relevé du ${day}/10/2026`)
+    await expect(point).toContainText(`Volume du 22/10/2026 au ${day}/10/2026 : ${volume} m³`)
+    await expect(point).not.toContainText(/\/09\/2026|439\s*m³/)
+    await review.getByRole('button', {name: 'Revenir à la saisie'}).click()
+  }
+  expect((await state()).revision).toBe(0)
+})
+
+test('le déclarant peut convertir puis supprimer son volume, l’administration reste en lecture', async ({page, context}) => {
   const state = await session(context, 'DECLARANT')
   await page.goto(`${front}/mes-declarations/${ids.declaration}`)
   await openCorrection(page, 'Modifier ma déclaration')
   await chooseMeasurementType(page, 'Volume')
-  await expect(quantity(page, '001', 'Volume')).toHaveValue('')
+  await expect(page.locator('.fr-alert--sm').getByRole('heading', {name: 'Vous passez cette déclaration en volumes.'})).toBeVisible()
+  await expect(page.getByText('Saisie initiale du 12/09/2026 – Index (m³) : 125', {exact: true})).toBeVisible()
+  await expect(quantity(page, '001', 'Volume')).toHaveValue('125')
   await expect(quantity(page, '001', 'Volume')).toHaveJSProperty('readOnly', true)
   await chooseSeptemberPeriod(page, 1, 16)
   await fillMeasurement(page, '001', '45', 'Volume')
@@ -231,19 +287,9 @@ test('le déclarant peut convertir et retirer la dernière ligne, l’administra
   await openCorrection(page, 'Modifier ma déclaration')
   await fillMeasurement(page, '001', '', 'Volume')
   await expect(page.getByText('Supprimé', {exact: true})).toBeVisible()
-  await verify.click()
-  await review.getByRole('button', {name: 'Confirmer la modification'}).click()
-  await expect(page.getByText('Sans mesure active', {exact: true}).first()).toBeVisible()
-  const emptied = await state()
-  expect(emptied).toMatchObject({entries: [], revision: 2})
-  const confirmation = emptied.requests.at(-1)
-  expect(confirmation.body).toMatchObject({entries: [], revision: 1, previewToken: expect.any(String)})
-  expect(emptied.requests.filter(request => request.path.endsWith('/preview')).at(-1).body).toMatchObject({entries: [], revision: 1})
-  await expect(page.getByRole('link', {name: 'Modifier la déclaration'})).toHaveCount(0)
-  await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
-  await expect(page.getByText('Cette déclaration ne contient plus de mesure active.')).toBeVisible()
-  await expect(page.getByRole('textbox', {name: /Code comptage/})).toHaveCount(0)
-  await expect(verify).toHaveCount(0)
+  const modal = await openWithdrawal(page, state, 'Volumes du 01/09/2026 au 20/09/2026')
+  await expect(reviewPoint(modal, '001')).toContainText('Volume : 45 m³')
+  await confirmWithdrawal(page, modal, state)
   for (const role of ['ADMIN', 'INSTRUCTOR']) {
     await session(context, role)
     await page.goto(`${front}/declarations/${ids.source}`)
@@ -251,38 +297,67 @@ test('le déclarant peut convertir et retirer la dernière ligne, l’administra
   }
 })
 
-test('passer deux volumes en index conserve les mesures jusqu’à leur correction explicite', async ({page, context}) => {
+for (const index of [true, false]) {
+  test(`effacer les deux ${index ? 'index' : 'volumes'} dont un zéro permet de vérifier, annuler puis confirmer la suppression`, async ({page, context}) => {
+    if (index) await page.clock.setFixedTime(new Date('2026-10-29T12:00:00Z'))
+    const state = await session(context, 'DECLARANT', index ? 'multi-october-zero' : 'multi-volumes-zero')
+    await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
+    const type = index ? 'Index' : 'Volume'
+    const title = index ? 'Relevé du 27/10/2026' : 'Volumes du 01/09/2026 au 07/09/2026'
+    if (index) await page.getByLabel('Date du relevé d’index').fill('2026-10-23')
+    await fillMeasurement(page, '001', '', type)
+    await expect(quantity(page, '002', type)).toHaveValue('0')
+    await expect(withdraw(page)).toHaveCount(0)
+    await expect(page.getByRole('button', {name: 'Valider les modifications'})).toBeEnabled()
+    await fillMeasurement(page, '002', '', type)
+    await expect(withdraw(page)).toBeEnabled()
+    expect((await state()).withdrawalToken).toBeUndefined()
+    const modal = await openWithdrawal(page, state, title)
+    await expect(modal.getByRole('region')).toHaveCount(2)
+    await expect(reviewPoint(modal, '001')).toContainText(index ? 'Index (m³) : 213 785' : 'Volume : 2 217 m³')
+    await expect(modal.getByRole('region', {name: /Puits du Moulin.*002/})).toContainText(index ? 'Index (m³) : 0' : 'Volume : 0 m³')
+    if (index) {
+      await expect(reviewPoint(modal, '001')).toContainText('Compteur C-101')
+      await expect(modal).not.toContainText(/927\s*m³|23\/10\/2026/)
+    }
+    await modal.getByRole('button', {name: 'Annuler'}).click()
+    await expect(modal).not.toBeVisible()
+    expect((await state()).requests.some(request => request.method === 'DELETE')).toBe(false)
+    await openWithdrawal(page, state, title)
+    await confirmWithdrawal(page, modal, state)
+  })
+}
+
+test('passer deux volumes en index reporte leurs valeurs et permet de retirer un seul relevé en l’effaçant', async ({page, context}) => {
   const state = await session(context, 'DECLARANT', 'multi-volumes')
   await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
   await chooseMeasurementType(page, 'Relevé d’index')
-  await expect(page.getByRole('heading', {name: 'Vous passez cette déclaration en index.'})).toBeVisible()
+  await expect(page.locator('.fr-alert--sm').getByRole('heading', {name: 'Vous passez cette déclaration en index.'})).toBeVisible()
   const withdrawal = page.getByRole('region', {name: 'Points de prélèvement', exact: true})
   const discharge = page.getByRole('region', {name: 'Points de rejet', exact: true})
-  await expect(withdrawal).toContainText(/Saisie initiale · 2\s?217 m³/)
-  await expect(discharge).toContainText(/Saisie initiale · 1\s?500 m³/)
+  await expect(withdrawal).toContainText('Saisie initiale du 01/09/2026 au 07/09/2026 – Volume : 2 217 m³')
+  await expect(discharge).toContainText('Saisie initiale du 01/09/2026 au 07/09/2026 – Volume : 1 500 m³')
   await expect(page.getByRole('button', {name: /^Retirer la ligne/})).toHaveCount(0)
   await expect(page.getByText('À renseigner', {exact: true})).toHaveCount(0)
-  const removedAll = page.getByText('Toutes les mesures seront retirées de cette déclaration.', {exact: true})
+  const removedAll = page.getByText(withdrawalMessage, {exact: true})
   await expect(removedAll).toHaveCount(0)
   const validate = page.getByRole('button', {name: 'Valider les modifications', exact: true})
   await page.getByLabel('Date du relevé d’index').fill('2026-09-15')
-  await pencil(page, '002').click()
-  await quantity(page, '002').press('Backspace')
-  await expect(discharge.getByText('Supprimé', {exact: true})).toHaveCount(0)
-  await expect(removedAll).toHaveCount(0)
-  await fillMeasurement(page, '001', '0')
-  await expect(validate).toBeDisabled()
-  await fillMeasurement(page, '002', '432')
+  await expect(quantity(page, '001')).toHaveValue(/^2\s?217$/)
+  await expect(quantity(page, '002')).toHaveValue(/^1\s?500$/)
   await expect(validate).toBeEnabled()
-  await quantity(page, '002').clear()
+  await fillMeasurement(page, '002', '')
   await expect(discharge.getByText('Supprimé', {exact: true})).toBeVisible()
+  await expect(removedAll).toHaveCount(0)
+  await expect(withdraw(page)).toHaveCount(0)
+  await expect(validate).toBeEnabled()
   await validate.click()
   const review = correctionReview(page)
   await expect(review).toBeVisible()
   expect((await state()).measurementType).toBe('VOLUME')
   await review.getByRole('button', {name: 'Confirmer la modification'}).click()
   await expect(page.getByText('La déclaration a été modifiée.')).toBeVisible()
-  expect((await state()).entries).toEqual([expect.objectContaining({id: ids.row, value: 0, readingDate: '2026-09-15'})])
+  expect((await state()).entries).toEqual([expect.objectContaining({id: ids.row, value: 2217, readingDate: '2026-09-15'})])
 })
 
 test('une valeur à zéro se saisit sur un comptage déjà présent, sans modifier la liste des points', async ({page, context}) => {
@@ -305,8 +380,7 @@ test('une valeur à zéro se saisit sur un comptage déjà présent, sans modifi
   await expect(addedBadge).toBeVisible()
   await expect(verify).toBeEnabled()
   await chooseMeasurementType(page, 'Volume')
-  const blankVolume = quantity(page, '002', 'Volume')
-  await expect(blankVolume).toHaveValue('')
+  await expect(quantity(page, '002', 'Volume')).toHaveValue('5')
   await fillMeasurement(page, '002', '', 'Volume')
   await chooseMeasurementType(page, 'Relevé d’index')
   await expect(blankValue).toHaveValue('5')
@@ -315,9 +389,11 @@ test('une valeur à zéro se saisit sur un comptage déjà présent, sans modifi
   await expect(verify).toBeDisabled()
   await fillMeasurement(page, '001', '')
   await expect(removedBadge).toBeVisible()
-  await expect(verify).toBeEnabled()
+  await expect(withdraw(page)).toBeEnabled()
+  await expect(verify).toHaveCount(0)
   await fillMeasurement(page, '001', '125')
   await expect(removedBadge).toHaveCount(0)
+  await expect(withdraw(page)).toHaveCount(0)
   await expect(verify).toBeDisabled()
   await fillMeasurement(page, '002', '0')
   await expect(addedBadge).toBeVisible()
@@ -406,6 +482,55 @@ test('une vérification encore en cours ne peut confirmer la date précédente',
   expect((await state()).entries[0].readingDate).toBe('2026-09-14')
 })
 
+test('le focus passe directement au point suivant sans charger les tuiles du trajet', async ({page, context}) => {
+  await page.emulateMedia({reducedMotion: 'no-preference'})
+  await session(context, 'DECLARANT', 'multi')
+  await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
+  const map = page.locator('[data-map-points="2"]')
+  await expect(map).toHaveAttribute('data-map-ready', 'true', {timeout: 20_000})
+  const canvas = await map.locator('canvas').elementHandle()
+  await quantity(page, '001').focus()
+  await expect(map).toHaveAttribute('data-map-visible-count', '1')
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+
+  const columns = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.hostname === 'data.geopf.fr' && url.searchParams.get('TILEMATRIX') === '19') {
+      columns.push(Number(url.searchParams.get('TILECOL')))
+    }
+  })
+  await quantity(page, '001').press('Enter')
+  await expect(quantity(page, '002')).toBeFocused()
+  await expect.poll(() => columns.length).toBeGreaterThan(0)
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+  // Only tiles around the new point, not the 58 columns between the two wells.
+  expect(Math.max(...columns) - Math.min(...columns)).toBeLessThan(10)
+  expect(await canvas.evaluate(node => node.isConnected)).toBe(true)
+
+  await pencil(page, '002').click()
+  await expect(quantity(page, '002')).toBeEditable()
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+  // Extra digits on this point must not restart the camera or recreate the canvas.
+  const movement = await map.evaluateHandle(element => {
+    const state = {moved: false}
+    state.observer = new MutationObserver(records => {
+      if (records.some(record => record.oldValue === 'false')) state.moved = true
+    })
+    state.observer.observe(element, {attributes: true, attributeOldValue: true, attributeFilter: ['data-map-ready']})
+    return state
+  })
+  await quantity(page, '002').fill('1')
+  await quantity(page, '002').pressSequentially('23')
+  await expect(quantity(page, '002')).toHaveValue('123')
+  await expect(map).toHaveAttribute('data-map-ready', 'true')
+  expect(await movement.evaluate(state => {
+    state.observer.disconnect()
+    return state.moved
+  })).toBe(false)
+  expect(await canvas.evaluate(node => node.isConnected)).toBe(true)
+})
+
 test('une date puis une période déplacent ensemble les mesures de deux points', async ({page, context}) => {
   const state = await session(context, 'DECLARANT', 'multi')
   const edit = `${front}/saisie-en-ligne/${ids.declaration}/modifier`
@@ -447,16 +572,17 @@ test('une date puis une période déplacent ensemble les mesures de deux points'
   await page.goto(edit)
   await chooseMeasurementType(page, 'Volume')
   await chooseSeptemberPeriod(page, 3, 18)
-  await fillMeasurement(page, '001', '23', 'Volume')
-  await fillMeasurement(page, '002', '31', 'Volume')
+  await expect(quantity(page, '001', 'Volume')).toHaveValue('125')
+  await expect(quantity(page, '002', 'Volume')).toHaveValue('230')
+  await fillMeasurement(page, '002', '', 'Volume')
   await verify.click()
   await expect(review).toContainText('Volumes du 03/09/2026 au 18/09/2026')
   await expect(review.getByText('Type modifié', {exact: true})).toBeVisible()
   await expect(review.getByRole('region')).toHaveCount(2)
   await review.getByRole('button', {name: 'Confirmer la modification'}).click()
   await expect(page.getByText('La déclaration a été modifiée.')).toBeVisible()
-  expect((await state()).entries.map(row => [row.periodStartDate, row.periodEndDate])).toEqual([
-    ['2026-09-03', '2026-09-18'], ['2026-09-03', '2026-09-18']
+  expect((await state()).entries.map(row => [row.value, row.periodStartDate, row.periodEndDate])).toEqual([
+    [125, '2026-09-03', '2026-09-18']
   ])
 })
 
@@ -465,6 +591,7 @@ test('un dossier historique avec des dates différentes attend un choix commun e
   await page.goto(`${front}/saisie-en-ligne/${ids.declaration}/modifier`)
   const date = page.getByLabel('Date du relevé d’index', {exact: true})
   await expect(date).toHaveValue('')
+  await expect(page.locator('.fr-alert--sm.fr-mt-2w').getByRole('heading', {name: 'Saisie incomplète'})).toBeVisible()
   const verify = page.getByRole('button', {name: 'Valider les modifications', exact: true})
   await expect(verify).toBeDisabled()
   await expect(quantity(page, '001')).toHaveValue('125')

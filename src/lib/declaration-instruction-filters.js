@@ -1,3 +1,5 @@
+import {normalizeVerificationStatuses} from './declaration-verification.js'
+
 export const DEFAULT_DECLARATION_PAGE = '1'
 export const DEFAULT_DECLARATION_PAGE_SIZE = '25'
 export const DEFAULT_DECLARATION_TYPES = 'MANUAL,SPREADSHEET'
@@ -10,7 +12,8 @@ export const DECLARATION_FILTER_KEYS = [
   'pageSize',
   'pointsToAssociate',
   'startDate',
-  'types'
+  'types',
+  'verificationStatuses'
 ]
 
 function getSearchValue(searchParams, key) {
@@ -31,7 +34,8 @@ export function getDeclarationInstructionFilters(searchParams = {}) {
   const filters = {}
 
   for (const key of DECLARATION_FILTER_KEYS) {
-    const value = getSearchValue(searchParams, key)
+    const raw = getSearchValue(searchParams, key)
+    const value = key === 'verificationStatuses' ? normalizeVerificationStatuses(raw) : raw
     if (value) {
       filters[key] = value
     }
@@ -52,6 +56,7 @@ export function getDeclarationInstructionRequestOptions(filters = {}) {
     pageSize: normalizePositiveInteger(filters.pageSize, DEFAULT_DECLARATION_PAGE_SIZE),
     pointsToAssociate: filters.pointsToAssociate,
     startDate: filters.startDate,
+    verificationStatuses: normalizeVerificationStatuses(filters.verificationStatuses),
     types: filters.types ?? DEFAULT_DECLARATION_TYPES
   }
 }

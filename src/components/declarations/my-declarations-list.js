@@ -14,6 +14,7 @@ import DeclarationSummaryItem, {
 } from '@/components/declarations/declaration-summary-item.js'
 import {DeclarationsPagination, DeclarationResultsToolbar} from '@/components/declarations/declaration-pagination.js'
 import {useAuth} from '@/contexts/auth-context.js'
+import {useHydrated} from '@/hook/use-hydrated.js'
 import {
   hasOtherDeclarations,
   normalizeDeclarationFeedPagination,
@@ -68,6 +69,7 @@ const defaultFilters = {
 
 const MyDeclarationsList = ({initialEntries = [], initialMeta = {}, showDeclarant: showDeclarantFromProps}) => {
   const {user} = useAuth()
+  const hydrated = useHydrated()
   const [entries, setEntries] = useState(initialEntries)
   const [pagination, setPagination] = useState(() => normalizeDeclarationFeedPagination(initialMeta?.pagination))
   const [loading, setLoading] = useState(false)
@@ -157,19 +159,13 @@ const MyDeclarationsList = ({initialEntries = [], initialMeta = {}, showDeclaran
     setFilters(previous => ({...previous, [name]: value}))
   }
 
-  const toggleKind = kind => {
-    const visibleKinds = filters.kinds.filter(value => value !== 'NONE' || showOtherKind)
-    let kinds = selectedKindSet.has(kind)
-      ? visibleKinds.filter(value => value !== kind)
-      : availableTypeOptions.map(option => option.value).filter(value => [...visibleKinds, kind].includes(value))
-    if (kinds.length === availableTypeOptions.length) {
-      kinds = declarationTypeFilterValues
-    }
-    setFilters(previous => ({
-      ...previous,
-      kinds,
-      pointsToAssociateOnly: kinds.includes('SPREADSHEET') && previous.pointsToAssociateOnly
-    }))
+  const toggleKind = (kind, checked) => {
+    setFilters(previous => {
+      const selected = availableTypeOptions.map(option => option.value)
+        .filter(value => value === kind ? checked : previous.kinds.includes(value))
+      const kinds = selected.length === availableTypeOptions.length ? declarationTypeFilterValues : selected
+      return {...previous, kinds, pointsToAssociateOnly: kinds.includes('SPREADSHEET') && previous.pointsToAssociateOnly}
+    })
   }
 
   const applyFilters = event => {
@@ -199,7 +195,7 @@ const MyDeclarationsList = ({initialEntries = [], initialMeta = {}, showDeclaran
   return (
     <div className='flex flex-col gap-3'>
       <form className='border border-gray-200 bg-white px-4 py-3' aria-label='Filtres des déclarations' onSubmit={applyFilters}>
-        <fieldset disabled={loading} className='m-0 min-w-0 border-0 p-0'>
+        <fieldset disabled={!hydrated || loading} className='m-0 min-w-0 border-0 p-0'>
           <legend className='sr-only'>Filtres des déclarations</legend>
           <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
             {hasActiveFilters && (
@@ -285,7 +281,7 @@ const MyDeclarationsList = ({initialEntries = [], initialMeta = {}, showDeclaran
                         className={`h-3.5 w-3.5 ${option.checkboxClassName}`}
                         id={`my-declaration-type-filter-${option.value}`}
                         type='checkbox'
-                        onChange={() => toggleKind(option.value)}
+                        onChange={event => toggleKind(option.value, event.target.checked)}
                       />
                       <span
                         className={`${option.iconClassName} text-[0.66rem] ${checked ? option.colorClassName : 'text-gray-500'} [&::after]:![--icon-size:0.72rem] [&::before]:![--icon-size:0.72rem]`}

@@ -13,12 +13,12 @@ test.beforeEach(async ({page}) => {
     ? route.continue() : route.abort())
 })
 
-async function authenticate(context, role, {refresh = false, excluded = false, metersOnly = false, allocation = false, conflict = false, unresolved = false, exactPeriod = false, retryFirst = false, retryPage = false, overLimit = false} = {}) {
-  const apiToken = `browser-test-meter-${role.toLowerCase()}-${refresh ? 'refresh-' : ''}${excluded ? 'excluded-' : ''}${metersOnly ? 'meters-only-' : ''}${allocation ? 'allocation-' : ''}${conflict ? 'conflict-' : ''}${unresolved ? 'unresolved-' : ''}${exactPeriod ? 'exact-period-' : ''}${retryFirst ? 'retry-first-' : ''}${retryPage ? 'retry-page-' : ''}${overLimit ? 'over-limit-' : ''}${randomUUID()}`
+async function authenticate(context, role, {refresh = false, excluded = false, metersOnly = false, allocation = false, conflict = false, unresolved = false, exactPeriod = false, retryFirst = false, retryPage = false, overLimit = false, annualAccess = ''} = {}) {
+  const apiToken = `browser-test-meter-${role.toLowerCase()}-${refresh ? 'refresh-' : ''}${excluded ? 'excluded-' : ''}${metersOnly ? 'meters-only-' : ''}${allocation ? 'allocation-' : ''}${conflict ? 'conflict-' : ''}${unresolved ? 'unresolved-' : ''}${exactPeriod ? 'exact-period-' : ''}${retryFirst ? 'retry-first-' : ''}${retryPage ? 'retry-page-' : ''}${overLimit ? 'over-limit-' : ''}${annualAccess ? `annual-${annualAccess}-` : ''}${randomUUID()}`
   const token = await encode({
     secret: 'browser-tests-only-never-a-real-secret',
     token: {
-      sub: exploitationId, token: apiToken, role, permissions: [],
+      sub: exploitationId, token: apiToken, role, permissions: annualAccess ? ['export.agence-eau', ...(annualAccess === 'both' ? ['export.volumes'] : [])] : [],
       apiExpiresAt: new Date(Date.now() + 3_600_000).toISOString(), infoRefreshedAt: Date.now(),
       userInfo: {id: exploitationId, email: 'synthetic@example.test'}
     },
@@ -47,9 +47,16 @@ test.describe('bornes calendaires des compteurs hors fuseau Paris', () => {
       }
       await expect(page).toHaveTitle(/01\/01\/2026/)
       await expect(page.getByText('01/01/2026', {exact: true})).toBeVisible()
-      await expect(page.getByText('Du 01/01/2026 00:00:00 au 02/01/2026 00:00:00', {exact: true}).first()).toBeVisible()
-      await page.getByText('Voir les volumes', {exact: true}).click()
-      await expect(page.getByRole('table')).toContainText('Du 01/01/2026 00:00:00 au 02/01/2026 00:00:00')
+      await expect(page.getByText('Du 1er au 2 janvier 2026 à 0 h', {exact: true}).first()).toBeVisible()
+      const graph = page.getByRole('figure', {name: 'Mesures télérelevées'})
+      await expect(graph.locator('[data-mark="index"]')).toHaveCount(0)
+      const volume = graph.locator('[data-mark="volume"]')
+      await expect(volume).toHaveCount(1)
+      const scale = graph.getByRole('combobox', {name: 'Pas de temps'})
+      await scale.selectOption({label: '6 h'})
+      await expect(volume).toHaveAccessibleName(/Du 1er au 2 janvier 2026 à 0 h/)
+      await page.getByText('Détail des données', {exact: true}).click()
+      await expect(page.getByRole('table')).toContainText('Du 1er au 2 janvier 2026 à 0 h')
       await expect(page.getByText(/31\/12\/2025/)).toHaveCount(0)
       await page.screenshot({path: testInfo.outputPath(`periode-paris-${role.toLowerCase()}.png`), fullPage: true})
     })
@@ -242,6 +249,8 @@ for (const role of ['ADMIN', 'INSTRUCTOR']) {
       await expect(waterBodyType).toBeVisible()
       expect(await waterBodyType.evaluate((filter, input) => Boolean(filter.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING), await checkbox.elementHandle())).toBe(true)
     } else {
+      await expect(page.getByRole('heading', {name: 'Export annuel Agence de l’eau'})).toHaveCount(0)
+      await expect(page.getByRole('tablist', {name: 'Type d’export'})).toHaveCount(0)
       await expect(checkbox).toHaveCount(0)
     }
 
@@ -263,8 +272,217 @@ for (const role of ['ADMIN', 'INSTRUCTOR']) {
       const latest = await context.request.get('http://127.0.0.1:3431/api/exports', {headers: {authorization: `Bearer ${apiToken}`}})
       expect((await latest.json()).items[0].filters.includeMeterReadings).toBe(false)
     }
+    const glossary = page.getByRole('link', {name: 'Lexique du fichier exporté', exact: true})
+    await expect(glossary).toHaveCount(1)
+    if (role === 'INSTRUCTOR') await expect(page.locator('form').getByRole('link', {name: 'Lexique du fichier exporté', exact: true})).toBeVisible()
+    await expect(glossary).toHaveAttribute('href', '/exports/aide?type=volumes')
+    await glossary.click()
+    await expect(page.getByRole('heading', {name: 'Lexique du fichier exporté', level: 1})).toBeVisible()
+    await expect(page.getByText('Type de mesure', {exact: true})).toBeVisible()
+    await expect(page.getByText('ID du relevé', {exact: true})).toHaveCount(role === 'ADMIN' ? 1 : 0)
+    if (role === 'INSTRUCTOR') {
+      await page.goto(`${frontUrl}/exports/aide?type=agence-eau`)
+      await expect(page.getByRole('heading', {name: 'Lexique du fichier exporté', level: 1})).toBeVisible()
+      await expect(page.getByText('Volume de campagne (m³)', {exact: true})).toHaveCount(0)
+    }
   })
 }
+
+const agencyPointFilter = 'Uniquement les points disposant d’un identifiant Agence de l’eau'
+
+test('export annuel Agence, suivi immédiat et demande unique pendant le chargement de l’historique', async ({page, context}) => {
+  const token = await authenticate(context, 'INSTRUCTOR', {annualAccess: 'only-deferred'})
+  await page.goto(`${frontUrl}/exports`, {waitUntil: 'commit'})
+  const checkbox = page.getByRole('checkbox', {name: agencyPointFilter})
+  await expect(checkbox).toBeEnabled()
+  await expect(checkbox).not.toBeChecked()
+  await expect(page.getByText('Chargement de l’historique…')).toBeVisible()
+  await checkbox.press('Space')
+  await expect(checkbox).toBeChecked()
+  const gate = Promise.withResolvers()
+  let submissions = 0
+  await page.route('**/exports', async route => {
+    if (route.request().method() === 'POST' && route.request().postData()?.includes('onlyWithAgencyPointId')) {
+      submissions++
+      await gate.promise
+    }
+
+    await route.continue()
+  })
+
+  const tracking = page.locator('aside', {hasText: 'Suivi des exports'})
+  const scope = 'Points avec identifiant Agence de l’eau uniquement'
+  try {
+    await page.locator('form').evaluate(form => {
+      form.requestSubmit()
+      form.requestSubmit()
+    })
+    await expect(tracking).toContainText('Envoi de la demande…')
+    await expect(tracking).toContainText(scope)
+    await expect(checkbox).toBeDisabled()
+    await expect.poll(() => submissions).toBe(1)
+  } finally {
+    gate.resolve()
+  }
+
+  await expect(tracking).toContainText('Export en attente')
+  await expect(tracking.getByRole('button', {name: 'Télécharger'})).toHaveCount(0)
+  await expect(page.getByText('Chargement de l’historique…')).toHaveCount(0)
+  await expect(tracking).toContainText('Export prêt', {timeout: 12_000})
+  await expect(page.getByRole('heading', {name: 'export-synthetique.xlsx'})).toHaveCount(1)
+  await expect(page.getByText(scope, {exact: false})).toHaveCount(2)
+  const response = await context.request.get('http://127.0.0.1:3431/api/exports', {headers: {authorization: `Bearer ${token}`}})
+  const {items} = await response.json()
+  expect(items).toHaveLength(1)
+  expect(items[0].filters).toEqual({kind: 'agence-eau', year: 2026, zoneIds: [], onlyWithAgencyPointId: true})
+})
+
+test('export annuel Agence, une erreur retire le suivi provisoire et permet de réessayer', async ({page, context}) => {
+  await authenticate(context, 'INSTRUCTOR', {annualAccess: 'only-invalid'})
+  await page.goto(`${frontUrl}/exports`)
+  const checkbox = page.getByRole('checkbox', {name: agencyPointFilter})
+  const create = page.getByRole('button', {name: 'Créer l’export'})
+  await checkbox.press('Space')
+  await create.click()
+  await expect(page.getByText('Aucun point avec identifiant Agence pour cette campagne.')).toBeVisible()
+  await expect(page.getByText('Suivi des exports')).toHaveCount(0)
+  await expect(checkbox).toBeEnabled()
+  await expect(checkbox).toBeChecked()
+  await checkbox.press('Space')
+  await create.click()
+  await expect(page.getByRole('heading', {name: 'export-synthetique.xlsx'})).toBeVisible()
+  await expect(page.getByText('Aucun point avec identifiant Agence pour cette campagne.')).toHaveCount(0)
+})
+
+for (const annualAccess of ['only', 'both']) {
+  test(`export annuel Agence, habilitation ${annualAccess}`, async ({page, context}) => {
+    const apiToken = await authenticate(context, 'INSTRUCTOR', {annualAccess})
+    await page.goto(`${frontUrl}/`)
+    await expect(page).toHaveURL(/\/exports$/)
+    const tabs = page.getByRole('tablist', {name: 'Type d’export', exact: true})
+    const volumesTab = tabs.getByRole('tab', {name: 'Volumes et index déclarés', exact: true})
+    const agencyTab = tabs.getByRole('tab', {name: 'Export annuel Agence de l’eau', exact: true})
+    const startDate = page.getByLabel('Date de début *')
+    const glossaryName = {name: 'Lexique du fichier exporté', exact: true}
+    const glossary = page.getByRole('link', glossaryName)
+    if (annualAccess === 'both') {
+      await expect(tabs.getByRole('tab')).toHaveCount(2)
+      await expect(volumesTab).toHaveAttribute('aria-selected', 'true')
+      await expect(agencyTab).toHaveAttribute('aria-selected', 'false')
+      const volumesPanel = page.getByRole('tabpanel', {name: 'Volumes et index déclarés', exact: true})
+      await expect(volumesPanel).toBeVisible()
+      await expect(volumesTab).toHaveAttribute('aria-controls', await volumesPanel.getAttribute('id'))
+      await startDate.fill('2026-09-02')
+      await expect(glossary).toHaveCount(1)
+      await expect(volumesPanel.getByRole('link', glossaryName)).toHaveAttribute('href', '/exports/aide?type=volumes')
+      await volumesTab.press('ArrowRight')
+      await expect(agencyTab).toBeFocused()
+      await expect(agencyTab).toHaveAttribute('aria-selected', 'true')
+      await expect(volumesTab).toHaveAttribute('aria-selected', 'false')
+      const agencyPanel = page.getByRole('tabpanel', {name: 'Export annuel Agence de l’eau', exact: true})
+      await expect(agencyPanel).toBeVisible()
+      await expect(agencyPanel.getByRole('link', glossaryName)).toHaveAttribute('href', '/exports/aide?type=agence-eau')
+      await expect(agencyTab).toHaveAttribute('aria-controls', await agencyPanel.getAttribute('id'))
+      if (page.viewportSize().width < 768) {
+        await expect(agencyTab).toBeInViewport()
+        for (const tab of [volumesTab, agencyTab]) {
+          expect(await tab.evaluate(button => {
+            const rect = button.getBoundingClientRect()
+            return rect.left >= 0 && rect.right <= document.documentElement.clientWidth + 1
+              && button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1
+          })).toBe(true)
+        }
+      }
+    } else {
+      await expect(tabs).toHaveCount(0)
+      await expect(page.locator('form').getByRole('link', glossaryName)).toBeVisible()
+    }
+
+    await expect(glossary).toHaveCount(1)
+    await expect(glossary).toHaveAttribute('href', '/exports/aide?type=agence-eau')
+
+    const year = page.getByLabel('Année de campagne')
+    await expect(year).toHaveValue('2026')
+    await expect(page.getByText('Période du 1er novembre 2025 au 31 octobre 2026.')).toBeVisible()
+    await year.selectOption('2027')
+    await expect(page.getByText(/Cette campagne est en cours/)).toBeVisible()
+    await expect(startDate).toBeHidden()
+    if (annualAccess === 'both') {
+      await agencyTab.press('ArrowLeft')
+      await expect(volumesTab).toBeFocused()
+      await expect(startDate).toHaveValue('2026-09-02')
+      await agencyTab.click()
+      await expect(agencyTab).toHaveAttribute('aria-selected', 'true')
+      await expect(year).toBeVisible()
+      await expect(year).toHaveValue('2027')
+    }
+    const zones = page.getByRole('button', {name: 'Zones', exact: true})
+    await zones.click()
+    await expect(page.getByText('Zone de l’export classique', {exact: true})).toHaveCount(0)
+    await page.getByRole('option', {name: /Zone Agence vide/}).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('Aucune campagne disponible sur ce périmètre.')).toBeVisible()
+    await expect(year).toHaveCount(0)
+    await expect(page.getByRole('button', {name: 'Créer l’export', exact: true})).toHaveCount(0)
+    await zones.click()
+    await page.getByRole('option', {name: /Zone Agence de test/}).click()
+    await page.getByRole('option', {name: /Zone Agence vide/}).click()
+    await page.keyboard.press('Escape')
+    await expect(year).toHaveValue('2025')
+    await expect(year.getByRole('option')).toHaveCount(1)
+    await page.getByRole('button', {name: 'Créer l’export', exact: true}).click()
+    await expect(page.getByRole('heading', {name: 'export-synthetique.xlsx'})).toBeVisible()
+    await expect(page.getByText(/Campagne 2025 · du 1er novembre 2024 au 31 octobre 2025 · 2 compteurs/)).toBeVisible()
+    const history = await context.request.get('http://127.0.0.1:3431/api/exports', {headers: {authorization: `Bearer ${apiToken}`}})
+    expect((await history.json()).items[0].filters).toEqual({kind: 'agence-eau', year: 2025, zoneIds: [exploitationId]})
+    await glossary.click()
+    await expect(page).toHaveURL(/\/exports\/aide\?type=agence-eau$/)
+    await expect(page.getByRole('heading', {name: 'Lexique du fichier exporté', level: 1})).toBeVisible()
+    const volumeCard = page.getByRole('heading', {name: 'Volume de campagne (m³)', level: 2}).locator('..')
+    const indexCard = page.getByRole('heading', {name: 'Index de fin (m³)', level: 2}).locator('..')
+    await expect(volumeCard.locator('p')).toHaveText('Volume prélevé pendant la campagne.')
+    await expect(indexCard).toBeVisible()
+    const [indexBox, volumeBox] = await Promise.all([indexCard.boundingBox(), volumeCard.boundingBox()])
+    if (page.viewportSize().width < 768) {
+      expect(volumeBox.x).toBe(indexBox.x)
+      expect(volumeBox.y).toBeGreaterThan(indexBox.y)
+    } else {
+      expect(volumeBox.x).toBeGreaterThan(indexBox.x)
+      expect(volumeBox.y).toBe(indexBox.y)
+    }
+    await expect(page.getByText('Type de mesure', {exact: true})).toHaveCount(0)
+    await expect(page.getByRole('navigation', {name: 'Type d’export'})).toHaveCount(0)
+    await expect(page.getByRole('navigation', {name: 'Sommaire'})).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+
+    const back = page.getByRole('link', {name: 'Retour aux exports'})
+    await expect(back).toHaveAttribute('href', '/exports?type=agence-eau')
+    await back.click()
+    await expect(year).toBeVisible()
+    await expect(glossary).toHaveAttribute('href', '/exports/aide?type=agence-eau')
+    if (annualAccess === 'both') {
+      await expect(agencyTab).toHaveAttribute('aria-selected', 'true')
+      await volumesTab.click()
+      const volumesGlossary = page.getByRole('tabpanel', {name: 'Volumes et index déclarés', exact: true}).getByRole('link', glossaryName)
+      await expect(volumesGlossary).toHaveAttribute('href', '/exports/aide?type=volumes')
+      await volumesGlossary.click()
+      await expect(page.getByRole('heading', {name: 'Type de mesure', level: 2})).toBeVisible()
+      await expect(volumeCard).toHaveCount(0)
+      await page.goto(`${frontUrl}/exports/aide#agence-eau`)
+      await expect(volumeCard).toBeVisible()
+      await page.goto(`${frontUrl}/exports/aide`)
+      await expect(page.getByRole('heading', {name: 'Type de mesure', level: 2})).toBeVisible()
+    }
+  })
+}
+
+test('un déclarant ne peut pas consulter le lexique des exports par un lien direct', async ({page, context}) => {
+  await authenticate(context, 'DECLARANT')
+  await page.goto(`${frontUrl}/exports/aide?type=agence-eau`)
+  await expect(page.getByText('Volume de campagne (m³)', {exact: true})).toHaveCount(0)
+  await expect(page.getByText('Type de mesure', {exact: true})).toHaveCount(0)
+  await expect(page.getByRole('navigation', {name: 'Type d’export'})).toHaveCount(0)
+})
 
 for (const role of ['ADMIN', 'DECLARANT']) {
   test(`les volumes télérelevés sont visibles et non modifiables ${role}`, async ({page, context}, testInfo) => {

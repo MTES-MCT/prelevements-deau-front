@@ -3,6 +3,7 @@ import test from 'ava'
 import {
   buildSandreZoneOptions,
   formatSandreZoneLabel,
+  getAgencyCampaignSelection,
   getSandreZoneFilterLabels
 } from './data-export-filters.js'
 
@@ -67,4 +68,14 @@ test('un historique snapshot-only reste lisible et un ancien export reste compat
     ]
   }), ['Zone A — SUP-1'])
   t.deepEqual(getSandreZoneFilterLabels({zoneIds: ['territoire-1']}), [])
+})
+
+test('les campagnes disponibles suivent les zones choisies, avec une sélection valide et compatible avec l’ancien contrat', t => {
+  const agency = {years: [2027, 2026, 2025, 2024], currentYear: 2027, yearsByZone: {a: [2025, 2024], b: [2027], c: [2025]}}
+  t.deepEqual(getAgencyCampaignSelection(agency, [], null), {years: agency.years, year: 2026})
+  t.deepEqual(getAgencyCampaignSelection(agency, ['a', 'c'], 2024), {years: [2025, 2024], year: 2024})
+  t.deepEqual(getAgencyCampaignSelection(agency, ['a', 'b'], 2026), {years: [2027, 2025, 2024], year: 2025})
+  t.deepEqual(getAgencyCampaignSelection(agency, ['b'], 2025), {years: [2027], year: 2027})
+  t.deepEqual(getAgencyCampaignSelection(agency, ['vide'], 2024), {years: [], year: null})
+  t.deepEqual(getAgencyCampaignSelection({years: agency.years, currentYear: 2027}, ['a'], 2026), {years: agency.years, year: 2026})
 })

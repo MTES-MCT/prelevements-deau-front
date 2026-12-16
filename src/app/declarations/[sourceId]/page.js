@@ -1,12 +1,14 @@
 import {notFound} from 'next/navigation'
 
 import {buildPageTitle} from '@/app/metadata-utils.js'
+import VerificationPanel from '@/components/declarations/verification-panel.js'
 import DeclarationAdminActions from '@/components/declarations/declaration-admin-actions.js'
 import WithdrawnDeclaration from '@/components/declarations/withdrawn-declaration.js'
 import DeclarationDetails from '@/components/declarations/declaration-details.js'
 import DeclarationSubmissionFlash from '@/components/declarations/declaration-submission-flash.js'
 import DeclarationOverview from '@/components/declarations/declaration-overview.js'
 import {StartDsfrOnHydration} from '@/dsfr-bootstrap/index.js'
+import {REUNION_FILE_TYPES} from '@/lib/native-declaration.js'
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {
   buildDeclarationViewFromSource,
@@ -14,6 +16,7 @@ import {
   getDeclarationDisplayStatus,
   getSourcePeriodLabel,
   getPointsPrelevementIdsFromSource,
+  isImportedDnDeclaration,
   shouldLoadAvailablePointsForDeclaration
 } from '@/lib/declaration.js'
 import {getAvailablePointsPrelevementsForDeclarationAction} from '@/server/actions/declarations.js'
@@ -86,6 +89,14 @@ const SourcePage = async ({params}) => {
         status={displayStatus}
         periodLabel={periodLabel}
         declarantName={declaration.declarant ? getDeclarantTitleFromDeclarant(declaration.declarant) : null}
+        verification={['ADMIN', 'INSTRUCTOR'].includes(currentRole) && (
+          <VerificationPanel
+            key={declaration.id}
+            declaration={declaration}
+            sourceId={source.id}
+            reunion={isImportedDnDeclaration(declaration, source) || REUNION_FILE_TYPES.has(declaration.type)}
+          />
+        )}
         actions={canReplay && <DeclarationAdminActions declarationCode={declaration.code} declarationId={declaration.id} sourceId={source.id} />}
       />
 

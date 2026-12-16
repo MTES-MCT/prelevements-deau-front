@@ -1,7 +1,7 @@
 'use client'
 
 import {
-  useCallback, useMemo, useRef, useState
+  useCallback, useEffect, useMemo, useRef, useState
 } from 'react'
 
 import {Alert} from '@codegouvfr/react-dsfr/Alert'
@@ -10,12 +10,14 @@ import moment from 'moment'
 import 'moment/locale/fr'
 
 import FileValidationResult from '@/components/declarations/validateur/file-validation-result.js'
+import ReunionFileReports from '@/components/declarations/validateur/reunion-file-reports.js'
 import ValidateurForm from '@/components/declarations/validateur/form.js'
 import {createValidationError, getErrorMessage} from '@/lib/action-errors.js'
+import {checkReunionFile, fileValidationError, getFileSelectionResult} from '@/lib/declaration-file-report.js'
 import {REUNION_FILE_TYPES} from '@/lib/native-declaration.js'
 import {createLocalSeriesRegistry} from '@/lib/local-series-registry.js'
 import {getMyDeclarationSubmissionSuccessURL} from '@/lib/urls.js'
-import {createDeclarationAction} from '@/server/actions/declarations.js'
+import {createDeclarationAction, validateDeclarationFileAction} from '@/server/actions/declarations.js'
 
 moment.locale('fr')
 
@@ -120,8 +122,30 @@ const validateFiles = async (files, declarationTypeCode) => {
 
   return {
     errors: [],
-    validationStatus: REUNION_FILE_TYPES.has(declarationTypeCode) ? 'pending' : 'success'
+    validationStatus: 'success'
   }
+}
+
+async function validateReunionFile(file, type) {
+  const issue = checkReunionFile(file)
+  if (issue) return issue
+  try {
+    const result = await validateDeclarationFileAction(type, file)
+    return result?.success ? result.data : fileValidationError(getErrorMessage(result))
+  } catch (error) {
+    return fileValidationError(getErrorMessage(error))
+  }
+}
+
+function getReunionValidationResult(files, reports) {
+  // The Next.js request limit also applies to the combined multipart submission.
+  let selectionError = null
+  if (files.length > 50) {
+    selectionError = 'Une déclaration peut contenir jusqu’à 50 fichiers. Retirez des fichiers avant de soumettre.'
+  } else if (files.reduce((bytes, file) => bytes + file.size, 0) >= 50 * 1024 * 1024) {
+    selectionError = 'L’ensemble des fichiers dépasse la limite d’un envoi. Répartissez les fichiers entre plusieurs déclarations.'
+  }
+  return {reports, selectionError, validationStatus: getFileSelectionResult(reports)}
 }
 
 function getUnavailableDeclarationAlertProps({
@@ -148,6 +172,8 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
   const [validationResult, setValidationResult] = useState(null)
   const [comment, setComment] = useState('')
 
+  const inputRef = useRef(null)
+  const validationRun = useRef(0)
   const submitLock = useRef(false)
   const [submitResult, setSubmitResult] = useState(null)
 
@@ -158,7 +184,14 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
     [allowedDeclarationTypes, declarationTypeCode]
   )
 
+  useEffect(() => () => {
+    validationRun.current++
+  }, [])
+
   const resetFileForm = useCallback(() => {
+    validationRun.current++
+    if (inputRef.current) inputRef.current.value = ''
+    setIsLoading(false)
     setFiles([])
     setValidationResult(null)
     setSubmitResult(null)
@@ -177,8 +210,30 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
     resetFileForm()
   }, [resetFileForm])
 
+  const updateFileInput = nextFiles => {
+    const transfer = new DataTransfer()
+    for (const file of nextFiles) transfer.items.add(file)
+    inputRef.current.files = transfer.files
+  }
+
+  const removeFile = index => {
+    const remaining = files.filter((_, position) => position !== index)
+    if (!remaining.length) {
+      resetFileForm()
+    } else {
+      updateFileInput(remaining)
+      setFiles(remaining)
+      setSubmitResult(null)
+      setValidationResult(getReunionValidationResult(remaining, validationResult.reports.filter((_, position) => position !== index)))
+    }
+    inputRef.current?.focus()
+  }
+
   const submit = async selectedFilesOrFile => {
-    const selectedFiles = normalizeSelectedFiles(selectedFilesOrFile)
+    const run = ++validationRun.current
+    const incoming = normalizeSelectedFiles(selectedFilesOrFile)
+    const reunion = REUNION_FILE_TYPES.has(declarationTypeCode)
+    const selectedFiles = reunion ? [...files, ...incoming] : incoming
 
     setFiles(selectedFiles)
     setIsLoading(true)
@@ -193,8 +248,21 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
         throw createValidationError('Aucun fichier sélectionné.')
       }
 
-      const result = await validateFiles(selectedFiles, declarationTypeCode)
-      setValidationResult(result)
+      if (reunion) {
+        if (files.length > 0) updateFileInput(selectedFiles)
+        const reports = [...(validationResult?.reports ?? []), ...incoming.map(() => null)]
+        setValidationResult(getReunionValidationResult(selectedFiles, [...reports]))
+        // Validate sequentially and keep each report bound to the exact File object.
+        for (const [index, file] of incoming.entries()) {
+          const report = await validateReunionFile(file, declarationTypeCode)
+          if (validationRun.current !== run) return
+          reports[files.length + index] = report
+          setValidationResult(getReunionValidationResult(selectedFiles, [...reports]))
+        }
+      } else {
+        const result = await validateFiles(selectedFiles, declarationTypeCode)
+        if (validationRun.current === run) setValidationResult(result)
+      }
     } catch (error) {
       console.error(error)
       registryRef.current.clear(LOCAL_SERIES_PREFIX)
@@ -208,7 +276,7 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
         validationStatus: 'error'
       })
     } finally {
-      setIsLoading(false)
+      if (validationRun.current === run) setIsLoading(false)
     }
   }
 
@@ -217,11 +285,11 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
       && !isSubmitting
       && Boolean(declarationTypeCode)
       && files.length > 0
-      && validationResult?.validationStatus
-      && validationResult.validationStatus !== 'error'
+      && !validationResult?.selectionError
+      && ['success', 'warning'].includes(validationResult?.validationStatus)
 
   const submitDeclaration = useCallback(async () => {
-    if (submitLock.current) return
+    if (!canSubmitDeclaration || submitLock.current) return
     submitLock.current = true
     setIsSubmitting(true)
     setSubmitResult(null)
@@ -271,7 +339,7 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
       submitLock.current = false
       setIsSubmitting(false)
     }
-  }, [files, selectedDeclarationType, validationResult, comment, setIsSubmitting])
+  }, [canSubmitDeclaration, files, selectedDeclarationType, validationResult, comment, setIsSubmitting])
 
   const unavailableAlertProps = getUnavailableDeclarationAlertProps({
     allowedDeclarationTypes
@@ -288,6 +356,7 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
           allowedDeclarationTypes={allowedDeclarationTypes}
           comment={comment}
           isLoading={isLoading}
+          inputRef={inputRef}
           resetForm={resetFileForm}
           selectedDeclarationTypeCode={declarationTypeCode}
           handleSubmit={submit}
@@ -304,16 +373,23 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
                 ? <Alert severity='success' title='Dépôt enregistré' description={submitResult.message} />
                 : <Alert severity='info' title='Dépôt en cours' description='Gardez cette page ouverte pendant l’envoi et le contrôle antivirus. Après une période d’inactivité, ce contrôle peut prendre plus d’une minute.' />
             )}
-            {!isSubmitting && !submitResult && (validationResult.validationStatus === 'pending' ? (
-              <Alert severity='info' title='Fichiers prêts à être déposés' description='Le contenu sera vérifié après le dépôt.' />
-            ) : <FileValidationResult
+            {!isSubmitting && !submitResult && !validationResult.reports && <FileValidationResult
               fileName={getDisplayFileName(files)}
               validationStatus={validationResult.validationStatus}
               errors={validationResult.errors}
-            />)}
+            />}
           </div>
+          {!isSubmitting && validationResult.reports && (
+            <ReunionFileReports
+              files={files}
+              reports={validationResult.reports}
+              status={validationResult.validationStatus}
+              selectionError={validationResult.selectionError}
+              onRemove={removeFile}
+            />
+          )}
 
-          <div className='fr-mt-2w flex gap-2 items-center'>
+          <div className='fr-mt-2w flex flex-wrap gap-2 items-center'>
             <Button
               priority='primary'
               disabled={!canSubmitDeclaration}

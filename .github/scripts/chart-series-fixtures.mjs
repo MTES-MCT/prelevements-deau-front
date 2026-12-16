@@ -46,6 +46,10 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     role: 'ADMIN', permissions: [], user: {id: chartSeriesIds.collecteur, email: 'chart@example.test'}, expiresAt: new Date(Date.now() + 3_600_000).toISOString()
   })
   if (pathname === '/api/users/me/zones') return respond(200, [])
+  if (pathname === `/api/points-prelevement/${chartSeriesIds.point}`) return respond(200, {
+    id: chartSeriesIds.point, name: 'Point du graphique synthétique', flowType: 'PRELEVEMENT'
+  })
+  if (pathname === `/api/points-prelevement/${chartSeriesIds.point}/exploitations`) return respond(200, [])
   if (pathname === '/api/declarants/search') return respond(200, {
     items: [{id: chartSeriesIds.collecteur, declarantRole: 'COLLECTEUR', declarantType: 'LEGAL_PERSON',
       socialReason: 'Collecteur du graphique synthétique', canReadDetail: true}],
@@ -79,7 +83,7 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     }
     const parameters = [
       {id: 'volume:PRELEVEMENT', name: 'volume', metricTypeCode: 'volume', label: 'Volume prélevé', flowType: 'PRELEVEMENT', unit: 'm³', valueType: 'cumulative', temporalOperators: ['sum', 'max'], defaultTemporalOperator: 'sum'},
-      {id: 'débit:PRELEVEMENT', name: 'débit', metricTypeCode: 'débit', label: 'Débit prélevé', flowType: 'PRELEVEMENT', unit: 'm³/h', valueType: 'instantaneous', temporalOperators: ['mean'], defaultTemporalOperator: 'mean'}
+      {id: 'débit:PRELEVEMENT', name: 'débit', metricTypeCode: 'débit', label: 'Débit prélevé', flowType: 'PRELEVEMENT', unit: control.nativePrecision ? 'L/s' : 'm³/h', valueType: 'instantaneous', temporalOperators: ['mean', 'min', 'max'], defaultTemporalOperator: 'mean'}
     ]
     const indexes = [{id: 'index:PRELEVEMENT:exploitation:test', name: 'index', metricTypeCode: 'index', label: 'Index déclaré du compteur synthétique', flowType: 'PRELEVEMENT', unit: 'm³', valueType: 'instantaneous', temporalOperators: ['max'], defaultTemporalOperator: 'max', exploitationId: chartSeriesIds.exploitation}]
     if (control.exploitationPeriod) return respond(200, {
@@ -118,11 +122,11 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     const isVolume = searchParams.get('metricTypeCode') === 'volume'
     if (control?.failDebit && searchParams.get('metricTypeCode') === 'débit') return respond(500, {message: 'Débit indisponible'})
     return respond(200, {
-      metadata: {frequency: searchParams.get('aggregationFrequency'), unit: isVolume ? 'm³' : 'm³/h', valueType: isVolume ? 'cumulative' : 'instantaneous', exactVolumesEstimated: isVolume,
+      metadata: {frequency: searchParams.get('aggregationFrequency'), unit: isVolume ? 'm³' : (control?.nativePrecision ? 'L/s' : 'm³/h'), valueType: isVolume ? 'cumulative' : 'instantaneous', exactVolumesEstimated: isVolume, hasUnverifiedDeclarations: isVolume,
         ...(control?.nativePrecision ? {nativeTemporal: true, precision: 15} : {})},
       values: control?.emptyVolume && isVolume ? [] : isTotal
         ? [{date: searchParams.get('startDate'), value: 77}]
-        : [{date: '2020-01-01', value: isVolume ? (control?.nativePrecision ? 100000 : 100) : 10}, {date: '2026-09-01', value: isVolume ? (control?.nativePrecision ? 200000 : 200) : 20}]
+        : [{date: '2020-01-01', value: isVolume ? (control?.nativePrecision ? 100000.123456 : 100) : 10}, {date: '2026-09-01', value: isVolume ? (control?.nativePrecision ? 200000.123456 : 200) : 20}]
     })
   }
   return false

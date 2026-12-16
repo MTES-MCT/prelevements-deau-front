@@ -2,6 +2,7 @@
 
 import {useState, useSyncExternalStore, useTransition} from 'react'
 
+import {formatMeasurementValue} from '@/lib/measurement-format.js'
 import {formatNativeDate} from '@/lib/native-declaration.js'
 import {getChunkValuesAction} from '@/server/actions/sources.js'
 
@@ -9,7 +10,7 @@ const subscribeToHydration = () => () => {}
 const getClientSnapshot = () => true
 const getServerSnapshot = () => false
 
-const NativeValuesPreview = ({sourceId, chunkId}) => {
+const NativeValuesPreview = ({sourceId, chunk}) => {
   // Native details can toggle before React attaches the handler that loads values.
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [payload, setPayload] = useState(null)
@@ -20,7 +21,7 @@ const NativeValuesPreview = ({sourceId, chunkId}) => {
 
   const load = (cursor, nextPage) => startTransition(async () => {
     setError(null)
-    const result = await getChunkValuesAction({sourceId, chunkId, cursor})
+    const result = await getChunkValuesAction({sourceId, chunkId: chunk.id, cursor})
     if (!result.success) {
       setError({message: result.error || 'Les valeurs n’ont pas pu être chargées.', cursor, page: nextPage})
       return
@@ -53,8 +54,10 @@ const NativeValuesPreview = ({sourceId, chunkId}) => {
               <tbody className='divide-y divide-gray-100'>{(payload.data ?? []).map(value => <tr key={value.id}>
                 <td className='px-3 py-2'>{formatNativeDate(value.periodStart)}</td>
                 <td className='px-3 py-2'>{value.periodStart === value.periodEnd ? '—' : formatNativeDate(value.periodEnd)}</td>
-                <td className='px-3 py-2'>{String(value.value ?? '')}</td>
-                <td className='px-3 py-2'>{value.unit}</td>
+                <td className='px-3 py-2 tabular-nums'>
+                  {formatMeasurementValue(value.value, value.metricTypeCode ?? chunk.metadata.parameter, value.unit ?? chunk.metadata.unit)}
+                </td>
+                <td className='px-3 py-2'>{value.unit ?? chunk.metadata.unit}</td>
                 <td className='px-3 py-2'>{value.remark || '—'}</td>
               </tr>)}</tbody>
             </table>

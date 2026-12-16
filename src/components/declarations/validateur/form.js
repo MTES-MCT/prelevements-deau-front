@@ -8,18 +8,20 @@ import {Tag} from '@codegouvfr/react-dsfr/Tag'
 import {Upload} from '@codegouvfr/react-dsfr/Upload'
 
 import DeclarationTemplateDownload from '@/components/declarations/declaration-template-download.js'
+import {MAX_DECLARATION_FILE_BYTES} from '@/lib/declaration-file-report.js'
 import {REUNION_FILE_TYPES} from '@/lib/native-declaration.js'
 
 import styles from './form.module.css'
 
 const MAX_FILE_SIZE_MB = 50
-const MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024
 const SPREADSHEET_ACCEPT = '.xlsx, .xls, .ods, .csv'
 const TEMPLATE_DECLARATION_TYPE_CODE = 'template-file'
 
 const FileValidateurForm = ({
   allowedDeclarationTypes = [],
   comment = '',
+  inputRef,
+  isLoading,
   resetForm,
   selectedDeclarationTypeCode,
   onCommentChange,
@@ -46,19 +48,18 @@ const FileValidateurForm = ({
       return
     }
 
-    const oversizedFile = selectedFiles.find(file => file.size > MAX_FILE_SIZE)
-    if (REUNION_FILE_TYPES.has(selectedDeclarationTypeCode) && selectedFiles.some(file => !/\.(xlsx|xls|ods)$/i.test(file.name))) {
-      resetForm()
-      setFileInputError('Ce type de déclaration accepte uniquement les fichiers XLSX, XLS et ODS.')
+    if (REUNION_FILE_TYPES.has(selectedDeclarationTypeCode)) {
+      setFileInputError(null)
+      handleSubmit(selectedFiles)
       return
     }
+    const oversizedFile = selectedFiles.find(file => file.size > MAX_DECLARATION_FILE_BYTES)
     if (oversizedFile) {
       resetForm()
       setFileInputError(`Le fichier ${oversizedFile.name} dépasse la taille maximale autorisée (50 Mo).`)
       return
     }
 
-    resetForm()
     setFileInputError(null)
     handleSubmit(selectedFiles)
   }, [handleSubmit, resetForm, selectedDeclarationTypeCode])
@@ -79,6 +80,7 @@ const FileValidateurForm = ({
         <Select
           label='Type de fichier attendu *'
           nativeSelectProps={{
+            disabled: isLoading,
             value: selectedDeclarationTypeCode,
             onChange: handleDeclarationTypeChange
           }}
@@ -110,11 +112,14 @@ const FileValidateurForm = ({
       <Upload
         multiple
         className={styles.upload}
-        disabled={!selectedDeclarationTypeCode}
-        hint='Déposez un ou plusieurs fichiers du type sélectionné.'
+        disabled={isLoading || !selectedDeclarationTypeCode}
+        hint={REUNION_FILE_TYPES.has(selectedDeclarationTypeCode)
+          ? 'Les fichiers XLSX, XLS ou ODS sont vérifiés dès leur ajout. Chaque nouvelle sélection complète la liste.'
+          : 'Déposez un ou plusieurs fichiers du type sélectionné.'}
         state={inputError ? 'error' : 'default'}
         stateRelatedMessage={inputError}
         nativeInputProps={{
+          ref: inputRef,
           onChange: handleFileChange,
           accept: REUNION_FILE_TYPES.has(selectedDeclarationTypeCode) ? '.xlsx, .xls, .ods' : SPREADSHEET_ACCEPT
         }}

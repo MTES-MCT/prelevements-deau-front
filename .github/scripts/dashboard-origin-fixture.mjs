@@ -9,13 +9,15 @@ const drain = {code: 'DRAIN', label: 'Drain', color: '#18753c'}
 const irrigation = {id: 'synthetic-irrigation', code: '2', label: 'Irrigation'}
 
 export function dashboardOriginFixture(parameters, zoneCodes) {
-  const year = Number(parameters.get('year')) || 2025
   const flowType = parameters.get('flowType') || 'PRELEVEMENT'
   const isWithdrawal = flowType === 'PRELEVEMENT'
+  const yearOptions = !isWithdrawal && zoneCodes.includes('DEP-47') ? [2023] : [2025, 2024]
+  const requestedYear = Number(parameters.get('year'))
+  const year = yearOptions.includes(requestedYear) ? requestedYear : yearOptions[0]
   const originOptions = zoneCodes.includes('DEP-47') ? [drain] : options
   const byOrigin = originOptions.map(({code}) => {
     const daily = ['COURS_EAU', 'DRAIN'].includes(code)
-    const hasValue = (isWithdrawal && daily) || code === 'PLAN_EAU'
+    const hasValue = (isWithdrawal && daily) || code === 'PLAN_EAU' || code === 'DRAIN'
     let volume = daily ? 100 : 80
     if (!isWithdrawal) volume = 25
     if (year === 2024) volume /= 2
@@ -37,6 +39,6 @@ export function dashboardOriginFixture(parameters, zoneCodes) {
     months: [{month: 1, monthKey: year + '-01', shortLabel: 'Janv.', label: 'Janvier ' + year, total: volume ?? 0,
       usages: volume === undefined ? [] : [{usage: irrigation, volume, percentage: 100}]}]
   }
-  return {flowType, selectedOrigin: current.code, selectedYear: year, yearOptions: [2025, 2024], originOptions, byOrigin,
+  return {flowType, selectedOrigin: current.code, selectedYear: year, yearOptions, originOptions, byOrigin,
     charts: {[key]: chart}}
 }
