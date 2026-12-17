@@ -9,11 +9,14 @@ const frontUrl = 'https://127.0.0.1:3443'
 const pointPath = `/points-prelevement/${ids.point}`
 const mapPath = `/points-prelevement?point-prelevement=${ids.point}`
 const mapTile = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN49+kXAAWsAttzkl10AAAAAElFTkSuQmCC', 'base64')
+// Native links share the browser's tab handling. Run these gestures one at a
+// time in a dedicated browser, with a fresh context for each scenario.
+test.describe.configure({mode: 'default'})
 test.use({
   ignoreHTTPSErrors: true,
   reducedMotion: 'reduce',
   // Keep every tab on loopback without intercepting the new tab's first navigation.
-  proxy: {server: 'http://127.0.0.1:9', bypass: '127.0.0.1'}
+  launchOptions: {proxy: {server: 'http://127.0.0.1:9', bypass: '127.0.0.1'}}
 })
 
 async function authenticate(context, scenario = 'map') {
