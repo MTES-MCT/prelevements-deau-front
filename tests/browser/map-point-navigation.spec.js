@@ -26,8 +26,9 @@ async function authenticate(context, scenario = 'map') {
   })))
 }
 
-test.beforeEach(async ({context}) => {
-  await context.route(url => ['data.geopf.fr', 'openmaptiles.github.io'].includes(url.hostname), route => {
+test.beforeEach(async ({page}) => {
+  // Intercept tiles only in the map tab. Context routing can stall the new tab before its first stylesheet.
+  await page.route(url => ['data.geopf.fr', 'openmaptiles.github.io'].includes(url.hostname), route => {
     const url = new URL(route.request().url())
     if (url.hostname === 'data.geopf.fr' || (url.hostname === 'openmaptiles.github.io' && url.pathname.endsWith('.png'))) {
       return route.fulfill({contentType: 'image/png', body: mapTile})
