@@ -1,5 +1,20 @@
 export const MAX_DECLARATION_FILE_BYTES = 50_000_000
 
+// Older signed links used the storage key as the download name. Only change
+// the label, keeping the exact File object for both checks and submission.
+export function reunionFileLabel(name) {
+  return name.replace(/^[\da-f]{8}(?:-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})?-(?=BILAN_DEAL_)/i, '')
+}
+
+export function checkReunionSelection(files) {
+  if (files.length > 50) return 'Une déclaration peut contenir jusqu’à 50 fichiers. Retirez des fichiers avant de soumettre.'
+  // Next.js also limits the combined multipart body to 50 MiB.
+  if (files.reduce((bytes, file) => bytes + file.size, 0) >= 50 * 1024 * 1024) {
+    return 'L’ensemble des fichiers dépasse la limite d’un envoi. Répartissez les fichiers entre plusieurs déclarations.'
+  }
+  return null
+}
+
 export function fileValidationError(message) {
   return {errors: [{code: 'FILE', severity: 'error', message}]}
 }
@@ -19,21 +34,20 @@ export function getFileSelectionResult(reports) {
   return reports.some(report => report.errors.length) ? 'warning' : 'success'
 }
 
-export function groupFileIssues(errors, {historical = false} = {}) {
+export function groupFileIssues(errors, {historical = false, compact = false} = {}) {
   const groups = new Map()
   let errorCount = 0
   let warningCount = 0
   for (const issue of errors) {
     const warning = issue.severity === 'warning'
-    // Historical files can carry just one location per rule and sheet.
-    const count = historical && Number.isSafeInteger(issue.count) && issue.count > 1 ? issue.count : 1
+    const count = (historical || compact) && Number.isSafeInteger(issue.count) && issue.count > 1 ? issue.count : 1
     if (warning) warningCount += count
     else errorCount += count
     const suffix = ` (${count} occurrences, première indiquée)`
     const entry = count > 1 && issue.message?.endsWith(suffix)
       ? {...issue, message: issue.message.slice(0, -suffix.length)}
       : issue
-    const key = JSON.stringify([warning, issue.code || issue.message, issue.sheet])
+    const key = JSON.stringify([warning, issue.code || issue.message, issue.sheet, ...(compact ? [issue.column, issue.message] : [])])
     if (!groups.has(key)) {
       groups.set(key, {key, warning, sheet: issue.sheet, message: entry.message, rows: new Set(), issues: [], occurrences: 0})
     }

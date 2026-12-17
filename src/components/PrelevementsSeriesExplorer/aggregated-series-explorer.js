@@ -5,6 +5,7 @@ import {
 } from 'react'
 
 import {Alert} from '@codegouvfr/react-dsfr/Alert'
+import {Button} from '@codegouvfr/react-dsfr/Button'
 import {Box, Typography} from '@mui/material'
 
 import DistributedVolumeRuleInfo from '@/components/PrelevementsSeriesExplorer/distributed-volume-rule-info.js'
@@ -316,6 +317,9 @@ const AggregatedSeriesExplorer = ({
   chartWidthPx = 1200,
   seriesOptions = null,
   dateRangeOverride = null,
+  sliderRange,
+  zoomRange,
+  onZoomChange,
   getVolumeValuesForRange
 }) => {
   const t = {...DEFAULT_TRANSLATIONS, ...customTranslations}
@@ -531,6 +535,13 @@ const AggregatedSeriesExplorer = ({
     }
   }, [dateRangeOverride?.end, dateRangeOverride?.start, selectedPeriods])
 
+  // The slider must also cover the previous zoom. Data buckets, including
+  // partial weeks, stay clipped to the actual history of this selection.
+  const timelineRange = useMemo(() => sliderRange ? {
+    start: parseLocalDateTime(sliderRange.start) ?? dateRange?.start,
+    end: parseLocalDateTime(sliderRange.end) ?? dateRange?.end
+  } : dateRange, [dateRange, sliderRange])
+
   // Build parameter map from current selection and series metadata
   const parameterMap = useMemo(() => {
     const map = new Map()
@@ -652,7 +663,7 @@ const AggregatedSeriesExplorer = ({
     handleRangeChange,
     handleRangeChangeCommitted,
     handleCalendarDayClick
-  } = useTimeline(timelineSamples, showRangeSlider, dateRange)
+  } = useTimeline(timelineSamples, showRangeSlider, timelineRange, {zoomRange, onZoomChange})
 
   const volumeTotals = useSelectedVolumeTotals({
     parameters: parameterOptionsNormalized,
@@ -806,7 +817,16 @@ const AggregatedSeriesExplorer = ({
 
   const currentViewType = useMemo(() => determineCurrentViewType(selectedPeriods, defaultInitialViewType), [selectedPeriods, defaultInitialViewType])
 
-  const {noDataMessage} = t
+  const resetZoom = () => {
+    if (allDates.length > 1) handleRangeChangeCommitted(null, [0, allDates.length - 1])
+    else onZoomChange(null)
+  }
+  const emptyPeriod = onZoomChange && !error && !isLoading && !pendingParameters.length && !parameterErrors?.size && (
+    <Box className='flex flex-col items-center gap-2'>
+      <Typography role='status' variant='body2' color='text.secondary'>Aucune donnée sur cette période</Typography>
+      {zoomRange && <Button priority='secondary' size='small' onClick={resetZoom}>Voir toute la période</Button>}
+    </Box>
+  )
 
   // Render chart content based on loading/error/data state
   const renderChartSection = () => {
@@ -866,6 +886,7 @@ const AggregatedSeriesExplorer = ({
           {nativeWarnings.map(warning => <p key={warning} className='fr-text--sm fr-mt-1w'>{warning}</p>)}
           <ChartWithRangeSlider
             allDates={allDates}
+            emptyPeriod={emptyPeriod}
             frequency={smallestFrequency}
             locale={locale}
             rangeIndices={rangeIndices}
@@ -918,7 +939,7 @@ const AggregatedSeriesExplorer = ({
         )}
 
         {!isLoading && !error && allDates.length === 0 && (
-          <Alert severity='info' description={noDataMessage} />
+          emptyPeriod || <Alert severity='info' description={t.noDataMessage} />
         )}
       </Box>
     )

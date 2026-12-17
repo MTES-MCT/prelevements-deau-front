@@ -1,8 +1,8 @@
 const fallbackDeclarationTypeLabels = {
   reunion_camion_citerne: 'Camion citerne',
-  reunion_multi_param: 'Suivi des prélèvements et de la qualité',
+  reunion_multi_param: 'Réunion – suivi détaillé',
   'reunion-camion-citerne': 'Camion citerne',
-  'reunion-multi-param': 'Suivi des prélèvements et de la qualité',
+  'reunion-multi-param': 'Réunion – suivi détaillé',
   'aep-zre': 'AEP ou en ZRE',
   'icpe-hors-zre': 'ICPE hors ZRE',
   'camion-citerne': 'Camion citerne',

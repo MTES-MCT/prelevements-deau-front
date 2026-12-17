@@ -68,7 +68,7 @@ const DeclarationList = ({error, filters, isLoading = false, payload, setFilters
       />
 
       <div className='divide-y divide-gray-200 border border-gray-300 bg-white'>
-        <DeclarationSummaryListHeader />
+        <DeclarationSummaryListHeader hasParameters={sources.some(source => source.nativeParameters?.length)} />
         {sources.map(source => (
           <DeclarationItemCard
             key={source.id}

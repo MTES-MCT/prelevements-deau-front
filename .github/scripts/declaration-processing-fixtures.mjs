@@ -97,7 +97,7 @@ export async function handleDeclarationProcessingFixture(request, send) {
   const sourcePath = `/api/sources/${declarationProcessingIds.source}`
   if (authorization.includes('-depot-')) {
     if (pathname === '/api/declarations/allowed-types') return respond(200, {
-      success: true, data: [{code: 'reunion_multi_param', name: 'Réunion — suivi des prélèvements'}, {code: 'reunion_camion_citerne', name: 'Réunion — camion-citerne'}],
+      success: true, data: [{code: 'reunion_multi_param', name: 'Réunion — suivi des prélèvements'}, {code: 'reunion_camion_citerne', name: 'Réunion – camion citerne'}],
       meta: {declarantRole: 'PRELEVEUR', canCreateQuickDeclaration: true}
     })
     if (pathname === '/api/declarations/quick/context') return respond(200, {success: true, data: {points: [], usageOptions: []}})

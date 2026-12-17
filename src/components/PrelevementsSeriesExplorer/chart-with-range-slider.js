@@ -29,6 +29,7 @@ const DEFAULT_MIN_CHART_HEIGHT = 360
  * @param {Array} props.series - Chart series data passed to `TimeSeriesChart`
  * @param {string} props.locale - Locale identifier for formatting
  * @param {boolean} props.showRangeSlider - Toggle for the range slider visibility
+ * @param {React.ReactNode} [props.emptyPeriod] - Optional empty state with a return to the full history
  * @param {Array<Date>} props.allDates - Complete array of dates for the slider
  * @param {[number, number]} props.rangeIndices - Current range boundaries
  * @param {Array<string>} [props.sliderThumbLabels] - Accessible names for the start and end thumbs
@@ -48,6 +49,7 @@ const ChartWithRangeSlider = ({
   locale,
   showRangeSlider,
   allDates,
+  emptyPeriod,
   rangeIndices,
   sliderMarks,
   sliderThumbLabels,
@@ -138,9 +140,11 @@ const ChartWithRangeSlider = ({
           justifyContent: 'center'
         }}
         >
-          <Typography variant='body2' color='text.secondary'>
-            Aucune donnée disponible sur la période sélectionnée
-          </Typography>
+          {emptyPeriod || (
+            <Typography variant='body2' color='text.secondary'>
+              Aucune donnée disponible sur la période sélectionnée
+            </Typography>
+          )}
         </Box>
       )}
 

@@ -6,7 +6,7 @@ import {
   useMemo, useState, useEffect, useCallback, useRef
 } from 'react'
 
-import {format, addDays, startOfDay} from 'date-fns'
+import {format, addDays, differenceInCalendarDays, parseISO, startOfDay} from 'date-fns'
 import moment from 'moment'
 import {isSampleInCalendarRange} from './utils/exact-reading-range.js'
 
@@ -22,9 +22,10 @@ import {
  * @param {Array} timelineSamples - Timeline samples with timestamp precision
  * @param {boolean} showRangeSlider - Whether slider is enabled
  * @param {{start: Date|null, end: Date|null}} [rangeOverride] - Optional explicit date range for the slider
+ * @param {Object} [options] - Calendar dates restored when switching metrics and their commit callback
  * @returns {Object} Timeline state and handlers
  */
-export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = null) {
+export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = null, {zoomRange, onZoomChange} = {}) {
   // Collect unique day strings from samples to figure out the continuous day range.
   const dayDates = useMemo(() => {
     // Don't generate dense timeline if there are no samples - this prevents expensive
@@ -33,7 +34,7 @@ export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = nu
       return []
     }
 
-    if (rangeOverride?.start && rangeOverride?.end && rangeOverride.end > rangeOverride.start) {
+    if (rangeOverride?.start && rangeOverride?.end && rangeOverride.end >= rangeOverride.start) {
       // These days are already consecutive. Don't expand them a second time
       // or compute an unused index for every day of a multi-decade permit.
       const days = []
@@ -84,8 +85,12 @@ export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = nu
   useEffect(() => {
     if (sliderDates.length > 0) {
       if (isInitialMount.current) {
-        const defaultEnd = Math.max(1, sliderDates.length - 1)
-        const initialRange = [0, defaultEnd]
+        // Offsets change when another parameter starts on a different day.
+        // Persist inclusive calendar dates, never millisecond offsets across DST.
+        const initialRange = zoomRange ? [
+          differenceInCalendarDays(parseISO(zoomRange.start), sliderDates[0]),
+          differenceInCalendarDays(parseISO(zoomRange.end), sliderDates[0]) + 1
+        ] : [0, sliderDates.length - 1]
         setRangeIndices(initialRange)
         setCommittedRangeIndices(initialRange)
         isInitialMount.current = false
@@ -111,7 +116,7 @@ export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = nu
     // If sliderDates is empty (during transitions), preserve existing indices
     // instead of resetting to [0, 0]. This prevents losing user's selection
     // when parameters change and timelineSamples is temporarily reconstructed.
-  }, [sliderDates.length])
+  }, [sliderDates, zoomRange])
 
   // Visible date range is inclusive of start and exclusive of end, but expressed in day precision.
   const visibleDateRange = useMemo(() => {
@@ -284,9 +289,15 @@ export function useTimeline(timelineSamples, showRangeSlider, rangeOverride = nu
       return
     }
 
-    setRangeIndices(previous => computeNextRange(previous, newValue, activeThumb))
-    setCommittedRangeIndices(previous => computeNextRange(previous, newValue, activeThumb))
-  }, [computeNextRange, totalDates])
+    const next = computeNextRange(rangeIndices, newValue, activeThumb)
+    setRangeIndices(next)
+    setCommittedRangeIndices(next)
+    const [start, end] = next
+    onZoomChange?.(start === 0 && end === maxIndex ? null : {
+      start: format(sliderDates[start], 'yyyy-MM-dd'),
+      end: format(sliderDates[end - 1], 'yyyy-MM-dd')
+    })
+  }, [computeNextRange, maxIndex, onZoomChange, rangeIndices, sliderDates, totalDates])
 
   const handleCalendarDayClick = useCallback(value => {
     if (!value?.date || !showRangeSlider || dayDates.length === 0 || sliderDates.length <= 1) {

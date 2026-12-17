@@ -234,6 +234,39 @@ for (const path of [`/exploitations/${exploitationId}`, `/points-prelevement/${m
   })
 }
 
+test('export de données brutes filtré par points, préleveur et paramètre', async ({page, context}) => {
+  const apiToken = await authenticate(context, 'ADMIN')
+  await page.goto(frontUrl + '/exports')
+  const panel = page.getByRole('tabpanel', {name: 'Données brutes de suivi'})
+  await panel.getByLabel('Date de début *').fill('2026-09-01')
+  await panel.getByLabel('Date de fin *').fill('2026-09-30')
+  for (const [label, choices] of [
+    ['Points de prélèvement', ['Grand Bras', 'Petit Bras']],
+    ['Préleveurs', ['Régie des eaux']],
+    ['Paramètres de mesure', ['Débit']]
+  ]) {
+    const button = panel.getByRole('button', {name: label, exact: true})
+    await button.click()
+    for (const text of choices) {
+      await panel.getByRole('option').filter({hasText: text}).click()
+    }
+
+    await page.keyboard.press('Escape')
+    await expect(button).toHaveAttribute('aria-expanded', 'false')
+  }
+
+  await panel.getByRole('button', {name: 'Créer l’export'}).click()
+  await expect(page.getByText('export-synthetique.xlsx', {exact: true})).toBeVisible()
+  const exports = await context.request.get('http://127.0.0.1:3431/api/exports', {headers: {authorization: `Bearer ${apiToken}`}})
+  const [item] = (await exports.json()).items
+  expect(item.filters).toMatchObject({
+    pointIds: ['77777777-7777-4777-8777-777777777777', '66666666-6666-4666-8666-666666666666'],
+    preleveurIds: ['11111111-1111-4111-8111-111111111111'],
+    metricTypeCodes: ['débit'],
+    includeMeterReadings: false
+  })
+})
+
 for (const role of ['ADMIN', 'INSTRUCTOR']) {
   test(`export habituel avec index des compteurs selon capacité ${role}`, async ({page, context}, testInfo) => {
     const apiToken = await authenticate(context, role)
@@ -243,7 +276,7 @@ for (const role of ['ADMIN', 'INSTRUCTOR']) {
     await expect(page.getByText('Onglet séparé : index du compteur, non répartis entre les exploitations.', {exact: true})).toHaveCount(0)
     if (role === 'ADMIN') {
       await expect(checkbox).toBeChecked()
-      const optionalSettings = page.getByRole('heading', {name: 'Paramètres optionnels', exact: true}).locator('..').locator('..')
+      const optionalSettings = page.getByRole('heading', {name: 'Filtres facultatifs', exact: true}).locator('..').locator('..')
       await expect(optionalSettings.getByRole('checkbox', {name: checkboxLabel, exact: true})).toBeChecked()
       const waterBodyType = optionalSettings.getByRole('button', {name: 'Type de milieu du point', exact: true})
       await expect(waterBodyType).toBeVisible()
@@ -360,7 +393,7 @@ for (const annualAccess of ['only', 'both']) {
     await page.goto(`${frontUrl}/`)
     await expect(page).toHaveURL(/\/exports$/)
     const tabs = page.getByRole('tablist', {name: 'Type d’export', exact: true})
-    const volumesTab = tabs.getByRole('tab', {name: 'Volumes et index déclarés', exact: true})
+    const volumesTab = tabs.getByRole('tab', {name: 'Données brutes de suivi', exact: true})
     const agencyTab = tabs.getByRole('tab', {name: 'Export annuel Agence de l’eau', exact: true})
     const startDate = page.getByLabel('Date de début *')
     const glossaryName = {name: 'Lexique du fichier exporté', exact: true}
@@ -369,7 +402,7 @@ for (const annualAccess of ['only', 'both']) {
       await expect(tabs.getByRole('tab')).toHaveCount(2)
       await expect(volumesTab).toHaveAttribute('aria-selected', 'true')
       await expect(agencyTab).toHaveAttribute('aria-selected', 'false')
-      const volumesPanel = page.getByRole('tabpanel', {name: 'Volumes et index déclarés', exact: true})
+      const volumesPanel = page.getByRole('tabpanel', {name: 'Données brutes de suivi', exact: true})
       await expect(volumesPanel).toBeVisible()
       await expect(volumesTab).toHaveAttribute('aria-controls', await volumesPanel.getAttribute('id'))
       await startDate.fill('2026-09-02')
@@ -463,7 +496,7 @@ for (const annualAccess of ['only', 'both']) {
     if (annualAccess === 'both') {
       await expect(agencyTab).toHaveAttribute('aria-selected', 'true')
       await volumesTab.click()
-      const volumesGlossary = page.getByRole('tabpanel', {name: 'Volumes et index déclarés', exact: true}).getByRole('link', glossaryName)
+      const volumesGlossary = page.getByRole('tabpanel', {name: 'Données brutes de suivi', exact: true}).getByRole('link', glossaryName)
       await expect(volumesGlossary).toHaveAttribute('href', '/exports/aide?type=volumes')
       await volumesGlossary.click()
       await expect(page.getByRole('heading', {name: 'Type de mesure', level: 2})).toBeVisible()

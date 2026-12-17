@@ -38,6 +38,8 @@ const GroupedMultiselect = ({
   options = [],
   onChange,
   onOpen,
+  onSearch,
+  emptyLabel = 'Aucune option',
   popupHeader,
   disabled,
   searchable = false,
@@ -459,6 +461,7 @@ const GroupedMultiselect = ({
                   'aria-label': searchLabel,
                   value: search,
                   onChange(e) {
+                    onSearch?.(e.target.value)
                     setSearch(e.target.value)
                     setFocusedIndex(-1)
                   },
@@ -523,7 +526,7 @@ const GroupedMultiselect = ({
                 }}
                 tabIndex={-1}
               >
-                Aucune option
+                {emptyLabel}
               </ListItem>
             )}
 

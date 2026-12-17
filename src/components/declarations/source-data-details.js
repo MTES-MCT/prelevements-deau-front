@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import {Alert} from '@codegouvfr/react-dsfr/Alert'
 
+import NativePointData from '@/components/declarations/native-point-data.js'
+import FileSectionHeading, {fileSectionClassName} from '@/components/declarations/file-section-heading.js'
 import QuickReadingChart from '@/components/declarations/quick-reading-chart.js'
 import TelemetryReadings from '@/components/declarations/telemetry-reading-chart.js'
 import NativeSeriesLabel, {getNativeSeriesLabel} from '@/components/declarations/native-series-label.js'
@@ -18,6 +20,8 @@ import {getDeclarationTypeLabel} from '@/lib/declaration-types.js'
 import {isMeterTelemetrySource, isTelemetrySource} from '@/lib/declaration.js'
 import {formatMeterExactPeriod, getMeterPeriod, getMeterValuePeriod, isMeterPeriodSource} from '@/lib/meter-period.js'
 import {formatNativeReadingDate, getNativeAssociationWarnings} from '@/lib/native-declaration.js'
+import {fileSeries, isMeasurementFile} from '@/lib/file-measurements.js'
+import {groupReunionSeries} from '@/lib/reunion-points.js'
 import {getPointFlowTypeLabel, POINT_FLOW_TYPES} from '@/lib/point-flow-types.js'
 import {getPointPrelevementURL} from '@/lib/urls.js'
 import {
@@ -457,11 +461,11 @@ const OverwrittenBadge = () => (
   </span>
 )
 
-const UsageReference = ({label, usage}) => (
+const UsageReference = ({label, usage, wrap = false}) => (
   <p className='fr-text--sm fr-mb-0 flex min-w-0 items-center gap-1.5 text-gray-700' title={label}>
     <span className='shrink-0 text-gray-600'>{getUsageReferenceLabel(usage)} :</span>
     <span
-      className='inline-flex min-w-0 max-w-full items-center truncate px-1.5 py-0.5 text-[0.68rem] font-semibold leading-none'
+      className={`min-w-0 max-w-full px-1.5 py-0.5 text-[0.68rem] font-semibold ${wrap ? 'break-words leading-tight' : 'inline-flex items-center truncate leading-none'}`}
       style={{
         backgroundColor: getUsageColor(usage),
         color: getUsageTextColor(usage)
@@ -716,12 +720,22 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
     )
   }
 
-  const items = isTelemetry ? chunks.map(chunk => ({chunk})) : getDeclarationDetailItems(source)
+  const file = declaration ?? source.declaration
+  const grouped = isMeasurementFile(file, source)
+  const groups = grouped ? groupReunionSeries(chunks.flatMap(chunk => fileSeries(chunk, {declarationType: file?.type})), file) : []
+  const count = groups.reduce((sum, group) => sum + group.series.length, 0)
+  const items = grouped ? [] : isTelemetry ? chunks.map(chunk => ({chunk})) : getDeclarationDetailItems(source)
   const hasQuickPoint = items.some(item => item.calculatedVolumes || item.declaredVolumes)
 
   return (
-    <section className='fr-mt-3w'>
-      <div className='mb-3 flex flex-col gap-1'>
+    <section className={grouped ? fileSectionClassName : 'fr-mt-3w'}>
+      {grouped ? (
+        <div className='mb-6'>
+          <FileSectionHeading title='Données déclarées'>
+            {count ? <>{groups.length} {groups.length > 1 ? 'points' : 'point'} · {count} {count > 1 ? 'séries' : 'série'}</> : 'Aucune mesure déclarée'}
+          </FileSectionHeading>
+        </div>
+      ) : <div className='mb-3 flex flex-col gap-1'>
         <h2 className='fr-h5 fr-mb-0'>
           {isTelemetry ? 'Données télérelevées' : 'Données déclarées'}
         </h2>
@@ -730,7 +744,7 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
             Ces volumes sont calculés à partir des index des compteurs et mis à jour automatiquement. Ils ne sont pas modifiables ici.
           </p>
         )}
-      </div>
+      </div>}
 
       {associationWarnings.length > 0 && (
         <Alert
@@ -747,7 +761,16 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
         />
       )}
 
-      <div className={isTelemetry || hasQuickPoint
+      {grouped ? (
+        <NativePointData source={source} declaration={declaration ?? source.declaration}
+          groups={groups}
+          renderTitle={chunk => (
+            <div className='flex flex-wrap items-start justify-between gap-2'>
+              <div className='min-w-0'><PointTitle chunk={chunk} preferUsageName={preferUsageName} source={source} wrap /></div>
+              {chunk.usage && <UsageReference wrap label={formatUsageReference(chunk.usage)} usage={chunk.usage} />}
+            </div>
+          )} />
+      ) : <div className={isTelemetry || hasQuickPoint
         ? 'grid gap-5 md:gap-6 [&>article]:border [&>article]:border-[var(--border-default-grey)] [&>article]:bg-[var(--background-default-grey)]'
         : 'divide-y divide-gray-200 border border-gray-300 bg-white'}>
         {items.map(({chunk, readings, history, calculatedVolumes, volumeHistory, declaredVolumes, following, replaced}) => {
@@ -856,7 +879,7 @@ const SourceDataDetails = ({currentRole = null, declaration, preferUsageName = f
             </article>
           )
         })}
-      </div>
+      </div>}
       {source.metadata?.collectionCampaignId && source.metadata?.collectionResponseId && (
         <p className='fr-text--sm fr-mt-2w fr-mb-0'>
           Ces index proviennent d’une campagne.

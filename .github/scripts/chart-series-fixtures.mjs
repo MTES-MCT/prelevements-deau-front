@@ -19,6 +19,7 @@ export async function handleChartSeriesFixtureRequest(request, send) {
   const authorization = request.headers.authorization
   if (!isChartSeriesFixture(authorization)) return false
   const {pathname, searchParams} = new URL(request.url, 'http://127.0.0.1:3431')
+  const piezo = authorization.startsWith('Bearer browser-test-chart-series-piezo-')
   const respond = (status, data) => { send(status, data); return true }
   const record = value => {
     requests.set(authorization, [...(requests.get(authorization) ?? []), value])
@@ -37,6 +38,7 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     if (searchParams.has('failDetails')) control.failDetails = Number(searchParams.get('failDetails'))
     if (searchParams.has('emptyVolume')) control.emptyVolume = searchParams.get('emptyVolume') === 'true'
     if (searchParams.has('failDebit')) control.failDebit = searchParams.get('failDebit') === 'true'
+    if (searchParams.has('lateFlow')) control.lateFlow = searchParams.get('lateFlow') === 'true'
     if (searchParams.has('nativePrecision')) control.nativePrecision = searchParams.get('nativePrecision') === 'true'
     if (searchParams.has('exploitationPeriod')) control.exploitationPeriod = searchParams.get('exploitationPeriod')
     controls.set(authorization, control)
@@ -62,7 +64,7 @@ export async function handleChartSeriesFixtureRequest(request, send) {
   })
   if (pathname === `/api/exploitations/${chartSeriesIds.exploitation}`) return respond(200, {
     id: chartSeriesIds.exploitation, countingCode: '001', status: 'TERMINEE',
-    startDate: '2020-01-01T00:00:00.000Z', endDate: '2026-09-01T00:00:00.000Z',
+    startDate: '1981-01-01T00:00:00.000Z', endDate: '2035-12-31T00:00:00.000Z',
     ...exploitationPeriods[controls.get(authorization)?.exploitationPeriod],
     declarantUserId: chartSeriesIds.preleveur,
     declarant: {id: chartSeriesIds.preleveur, userId: chartSeriesIds.preleveur, declarantRole: 'PRELEVEUR', declarantType: 'LEGAL_PERSON', socialReason: 'Préleveur du graphique synthétique'},
@@ -81,6 +83,12 @@ export async function handleChartSeriesFixtureRequest(request, send) {
       control.failDetails--
       return respond(500, {message: 'Options temporairement indisponibles'})
     }
+    if (piezo) return respond(200, {parameters: [{
+      id: 'niveau piézométrique:PRELEVEMENT', name: 'niveau piézométrique', label: 'Niveau piézométrique',
+      flowType: 'PRELEVEMENT', unit: 'm NGR', valueType: 'instantaneous',
+      minDate: '2023-01-01', maxDate: '2026-10-31', temporalOperators: ['mean', 'min', 'max'],
+      defaultTemporalOperator: 'mean', availableFrequencies: ['1 day', '1 week']
+    }]})
     const parameters = [
       {id: 'volume:PRELEVEMENT', name: 'volume', metricTypeCode: 'volume', label: 'Volume prélevé', flowType: 'PRELEVEMENT', unit: 'm³', valueType: 'cumulative', temporalOperators: ['sum', 'max'], defaultTemporalOperator: 'sum'},
       {id: 'débit:PRELEVEMENT', name: 'débit', metricTypeCode: 'débit', label: 'Débit prélevé', flowType: 'PRELEVEMENT', unit: control.nativePrecision ? 'L/s' : 'm³/h', valueType: 'instantaneous', temporalOperators: ['mean', 'min', 'max'], defaultTemporalOperator: 'mean'}
@@ -96,7 +104,10 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     })
     return respond(200, {...(summary ? {detailsDeferred: true} : {}), parameters: [
       ...(control.indexOnly ? [] : parameters), ...(!summary ? indexes : [])
-    ].map(parameter => ({...parameter, minDate: '2020-01-01', maxDate: '2026-09-01', availableFrequencies: ['1 day', '1 week', '1 year']}))})
+    ].map(parameter => ({
+      ...parameter, minDate: control.lateFlow && parameter.name === 'débit' ? '2026-09-01' : '2020-01-01',
+      maxDate: '2026-09-01', availableFrequencies: ['1 day', '1 week', '1 year']
+    }))})
   }
   if (pathname === '/api/aggregated-series') {
     const entry = record({path: pathname, query: Object.fromEntries(searchParams), method: request.method, startedAt: Date.now()})
@@ -112,6 +123,19 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     if (control?.heldMetric === searchParams.get('metricTypeCode')) await control.gate.promise
     await new Promise(resolve => setTimeout(resolve, 100))
     entry.completedAt = Date.now()
+    if (piezo) {
+      const frequency = searchParams.get('aggregationFrequency')
+      const offset = {mean: 0, min: -2, max: 2}[searchParams.get('temporalOperator')]
+      const values = []
+      for (let day = 0; day < 1400; day += frequency === '1 week' ? 7 : 1) {
+        const date = new Date(Date.UTC(2023, 0, 1 + day)).toISOString().slice(0, 10)
+        values.push({date, value: 38 + offset + 6 * Math.sin(day / 58) + Math.cos(day / 19)})
+      }
+      return respond(200, {
+        metadata: {frequency, unit: 'm NGR', valueType: 'instantaneous', nativeTemporal: true, precision: 15},
+        values
+      })
+    }
     if (control?.exploitationPeriod && searchParams.get('meterId') === chartSeriesIds.meter) return respond(200, {
       metadata: {readingSeries: true, meterId: chartSeriesIds.meter, frequency: 'instantaneous', unit: 'm³', valueType: 'instantaneous'},
       values: ['2020-01-01', '2026-09-01']
@@ -120,6 +144,10 @@ export async function handleChartSeriesFixtureRequest(request, send) {
     })
     const isTotal = searchParams.get('aggregationFrequency') === '1 year'
     const isVolume = searchParams.get('metricTypeCode') === 'volume'
+    if (control?.lateFlow && searchParams.get('metricTypeCode') === 'débit') return respond(200, {
+      metadata: {frequency: searchParams.get('aggregationFrequency'), unit: 'm³/h', valueType: 'instantaneous'},
+      values: [{date: '2026-09-01', value: 0}]
+    })
     if (control?.failDebit && searchParams.get('metricTypeCode') === 'débit') return respond(500, {message: 'Débit indisponible'})
     return respond(200, {
       metadata: {frequency: searchParams.get('aggregationFrequency'), unit: isVolume ? 'm³' : (control?.nativePrecision ? 'L/s' : 'm³/h'), valueType: isVolume ? 'cumulative' : 'instantaneous', exactVolumesEstimated: isVolume, hasUnverifiedDeclarations: isVolume,

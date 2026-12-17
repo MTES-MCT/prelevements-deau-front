@@ -505,6 +505,7 @@ test('les erreurs bloquent le dépôt Réunion jusqu’au retrait du seul fichie
   await expect(review.getByText('Valide', {exact: true})).toBeVisible()
   await input.setInputFiles([{...workbook, name: 'avertissement.xlsx'}, {...workbook, name: 'erreur.xlsx'}])
   await expect(review.getByText('60 erreurs')).toBeVisible()
+  await expect(review.getByText(/3 fichiers analysés\. Corrigez ou retirez le fichier en erreur/)).toBeVisible()
   await expect(review.getByText('1 avertissement', {exact: true})).toHaveCount(2)
   await expect(submit).toBeDisabled()
   await expect(review.getByText('Valeur incorrecte')).toHaveCount(0)
@@ -515,6 +516,7 @@ test('les erreurs bloquent le dépôt Réunion jusqu’au retrait du seul fichie
   await review.getByRole('button', {name: 'Suivant'}).click()
   await expect(review.getByText('Cellule C69')).toBeVisible()
   await review.getByRole('button', {name: 'Retirer erreur.xlsx'}).click()
+  await expect(review.getByText(/2 fichiers analysés\./)).toBeVisible()
   await expect(submit).toBeEnabled()
   await expect(review.getByText(/Vous pouvez soumettre la déclaration avec les avertissements/)).toBeVisible()
   await submit.click()
@@ -522,6 +524,41 @@ test('les erreurs bloquent le dépôt Réunion jusqu’au retrait du seul fichie
   const state = await readState(context, token)
   expect(state.checked).toEqual([workbook.name, 'avertissement.xlsx', 'erreur.xlsx'])
   expect(state.uploads[0].files.map(file => file.name)).toEqual([workbook.name, 'avertissement.xlsx'])
+})
+
+test('le dépôt indique le fichier en cours, son titre et les contrôles en attente', async ({page, context}) => {
+  const token = await authenticate(context, 'DECLARANT', 'depot-diagnostics')
+  const {input, submit} = await prepareReunionUpload(page)
+  const review = page.getByRole('region', {name: 'Vérification des fichiers'})
+  const title = 'BILAN_DEAL_910_POINT.xlsx'
+  const name = '12345678-1111-4111-8111-111111111111-' + title
+  const hold = Promise.withResolvers()
+  await page.route(frontUrl + '/mes-declarations/new', async route => {
+    if (route.request().headers()['next-action']) await hold.promise
+    await route.fallback()
+  })
+  try {
+    await input.setInputFiles([{...workbook, name}, {...workbook, name: 'avertissement.xlsx'}])
+    const bar = review.getByRole('progressbar', {name: 'Fichiers analysés'})
+    await expect(bar).toHaveAttribute('aria-valuenow', '1')
+    await expect(bar).toHaveAttribute('aria-valuemax', '3')
+    await expect(review.getByText('1 sur 3', {exact: true})).toBeVisible()
+    await expect(review.getByRole('listitem').filter({hasText: title})).toHaveAttribute('aria-current', 'true')
+    await expect(review.getByRole('listitem').filter({hasText: title})).toContainText('En cours')
+    await expect(review.getByRole('listitem').filter({hasText: 'avertissement.xlsx'})).toContainText('En attente')
+    await expect(review.getByText(name)).toHaveCount(0)
+    await expect(submit).toBeDisabled()
+  } finally {
+    hold.resolve()
+  }
+  await expect(submit).toBeEnabled()
+  await expect(review.getByRole('progressbar')).toHaveCount(0)
+  await expect(review.getByRole('button', {name: 'Retirer ' + title})).toBeEnabled()
+  await submit.click()
+  await expect(page.getByText('Merci ! Votre déclaration a bien été enregistrée.', {exact: true})).toBeVisible()
+  const state = await readState(context, token)
+  expect(state.checked).toEqual([workbook.name, name, 'avertissement.xlsx'])
+  expect(state.uploads[0].files.map(file => file.name)).toEqual(state.checked)
 })
 
 test('un contrôle indisponible bloque la soumission et le changement de format vide les résultats', async ({page, context}) => {

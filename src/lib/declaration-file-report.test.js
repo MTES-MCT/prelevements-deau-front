@@ -1,6 +1,6 @@
 import test from 'ava'
 
-import {checkReunionFile, getFileIssueLocation, getFileSelectionResult, groupFileIssues} from './declaration-file-report.js'
+import {checkReunionFile, checkReunionSelection, getFileIssueLocation, getFileSelectionResult, groupFileIssues, reunionFileLabel} from './declaration-file-report.js'
 import {formatVerificationDate, verificationEventLabel} from './declaration-verification.js'
 
 test('le contrôle local vérifie le format et les 50 Mo par fichier selon la limite API', t => {
@@ -22,6 +22,34 @@ test('le formulaire attend le résultat de chaque fichier et reste bloqué en ca
   t.is(getFileSelectionResult([valid, invalid, missing]), 'error')
   t.is(getFileSelectionResult([valid, missing]), 'warning')
   t.is(getFileSelectionResult([valid]), 'success')
+})
+
+test('les noms de fichiers du modèle gardent le titre sans les anciens préfixes de stockage', t => {
+  const name = 'BILAN_DEAL_910_POINT.xlsx'
+  t.is(reunionFileLabel('a5b4c3d2-1111-4111-8111-111111111111-' + name), name)
+  t.is(reunionFileLabel('12345678-' + name), name)
+  t.is(reunionFileLabel('20260101-relevé.xlsx'), '20260101-relevé.xlsx')
+  t.is(reunionFileLabel('Station-' + name), 'Station-' + name)
+})
+
+test('les limites du lot sont vérifiées avant son envoi', t => {
+  const files = Array.from({length: 50}, () => ({size: 1_000_000}))
+  t.is(checkReunionSelection(files), null)
+  t.regex(checkReunionSelection([...files, {size: 1}]), /50 fichiers/)
+  t.regex(checkReunionSelection([{size: 30_000_000}, {size: 30_000_000}]), /limite/)
+})
+
+test('un rapport compact distingue chaque colonne et restitue tous les totaux', t => {
+  const errors = [
+    {code: 'DATE', severity: 'error', count: 1000, row: 3, cell: 'B3', column: 2},
+    {code: 'DATE', severity: 'error', count: 300, row: 4, cell: 'C4', column: 3},
+    {code: 'ADDITIONAL_ISSUES', severity: 'warning', count: 200}
+  ]
+  const report = groupFileIssues(errors, {compact: true})
+  t.is(report.errorCount, 1300)
+  t.is(report.warningCount, 200)
+  t.is(report.groups.length, 3)
+  t.is(getFileSelectionResult([{errors, compact: true}]), 'error')
 })
 
 test('les anomalies sont regroupées par feuille et règle, erreurs en premier et sans troncature', t => {

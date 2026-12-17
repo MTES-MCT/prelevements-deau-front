@@ -4,10 +4,14 @@ import {Notice} from '@codegouvfr/react-dsfr/Notice'
 import {Tag} from '@codegouvfr/react-dsfr/Tag'
 import Link from 'next/link'
 
+import {ExtraColumns} from '@/components/declarations/native-point-data.js'
+import {NativeParameters} from '@/components/declarations/native-series-label.js'
+import FileOverview, {FileDownload} from '@/components/declarations/files-preview.js'
 import FileReport from '@/components/declarations/validateur/file-report.js'
 import VerificationBadge from '@/components/declarations/verification-badge.js'
 
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
+import {currentReunionSource, isDetailedReunion, orderReunionSeries} from '@/lib/reunion-points.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
 import {getDeclarationTypeLabel} from '@/lib/declaration-types.js'
 import {getDeclarationVolumeLabel} from '@/lib/declaration-volume-label.js'
@@ -170,8 +174,8 @@ function getSourceKindPresentation(source, declaration) {
   }
 }
 
-function getPointNames(source, {preferUsageName = false} = {}) {
-  return (source?.chunks ?? [])
+function getPointNames(source, {preferUsageName = false, declaration} = {}) {
+  return orderReunionSeries(source?.chunks ?? [], declaration ?? source?.declaration)
     .map(chunk => getDeclarationPointDisplayName(chunk, source, {
       fallback: '',
       preferUsageName
@@ -217,7 +221,7 @@ function getProcessingAwareOverviewLabels({declaration, periodLabel, preferUsage
   }
 
   return {
-    pointSummary: getPointSummary(source, {preferUsageName}),
+    pointSummary: getPointSummary(source, {preferUsageName, declaration}),
     periodLabel: getOverviewPeriodLabel(source, periodLabel)
   }
 }
@@ -323,7 +327,7 @@ function getDepositDetail({declaration, kind, source}) {
 
 function getNatureDetails({declaration, kind, source}) {
   const declarationType = getDeclarationTypeLabel(declaration?.type, declaration?.declarationType)
-  const volumeLabel = kind !== 'SPREADSHEET' || getDeclarationProcessingStatus(declaration, source) === 'COMPLETED'
+  const volumeLabel = kind !== 'SPREADSHEET' || (!source?.nativeParameters?.length && getDeclarationProcessingStatus(declaration, source) === 'COMPLETED')
     ? getDeclarationVolumeLabel(source)
     : null
 
@@ -435,7 +439,11 @@ const getContactRows = declarant => [
     : null
 ].filter(Boolean)
 
-const fileLabel = (file, declarationType) => file.filename || getDeclarationTypeLabel(file.type, declarationType)
+function isAutomaticFileComment(declaration) {
+  const {files, type, comment} = declaration
+  return type === 'template-file' && files?.length === 1 && Boolean(files[0].filename)
+    && comment === 'Importé depuis le fichier ' + files[0].filename
+}
 
 const DeclarantLink = ({declarant}) => {
   if (!declarant) {
@@ -485,33 +493,37 @@ const MetricKind = ({iconClassName, label, style}) => (
   </span>
 )
 
-const FileList = ({files = [], declarationType}) => {
+const FileList = ({files = [], declarationType, detailed}) => {
   if (files.length === 0) {
     return null
   }
 
+  if (detailed && files.length > 1) return <FileOverview files={files} declarationType={declarationType} />
+
   return (
-    <ul className='fr-raw-list flex flex-col gap-1'>
-      {files.map(file => (
-        <li key={file.id} className='min-w-0'>
-          {file.url ? (
-            <Link download className='break-all' href={file.url}>
-              {fileLabel(file, declarationType)}
-            </Link>
-          ) : (
-            <span className='break-all'>{fileLabel(file, declarationType)}</span>
-          )}
-          <span className='fr-hint-text fr-mb-0'>
-            {getDeclarationTypeLabel(file.type, declarationType)}
-          </span>
-          <FileReport report={file.validationReport} />
-        </li>
-      ))}
-    </ul>
+    <section className='min-w-0'>
+      <h2 className='fr-text--xs fr-mb-2v font-semibold uppercase text-gray-500'>
+        {files.length === 1 ? 'Fichier déposé' : `Fichiers (${files.length})`}
+      </h2>
+      <ul className='fr-raw-list flex flex-col gap-1'>
+        {files.map(file => (
+          <li key={file.id} className='min-w-0'>
+            <FileDownload file={file} declarationType={declarationType} compact={files.length === 1} />
+            {!detailed && (
+              <span className='fr-hint-text fr-mb-0'>
+                {getDeclarationTypeLabel(file.type, declarationType)}
+              </span>
+            )}
+            <FileReport report={file.validationReport} />
+            <ExtraColumns file={file} />
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
-const ContactSummary = ({declarant, label}) => {
+const ContactSummary = ({declarant, label, showName = true}) => {
   const rows = getContactRows(declarant)
 
   if (!declarant) {
@@ -521,9 +533,11 @@ const ContactSummary = ({declarant, label}) => {
   return (
     <div className='min-w-0'>
       <div className='fr-text--xs fr-mb-0 text-gray-500'>{label}</div>
-      <div className='fr-text--sm fr-mb-1v font-bold text-gray-900'>
-        <DeclarantLink declarant={declarant} />
-      </div>
+      {showName && (
+        <div className='fr-text--sm fr-mb-1v font-bold text-gray-900'>
+          <DeclarantLink declarant={declarant} />
+        </div>
+      )}
 
       {rows.length > 0 && (
         <div className='flex flex-col gap-1'>
@@ -550,7 +564,8 @@ const DeclarationOverview = ({
   source: sourceFromProps,
   status
 }) => {
-  const source = sourceFromProps ?? declaration?.source
+  const source = currentReunionSource(sourceFromProps ?? declaration?.source, declaration)
+  const detailed = isDetailedReunion(declaration) || Boolean(source?.nativeParameters?.length)
   const kind = getSourceKind(source, declaration)
   const presentation = getSourceKindPresentation(source, declaration)
   const hasSeparateDepositorValue = hasSeparateDepositor(declaration)
@@ -573,7 +588,8 @@ const DeclarationOverview = ({
     showDeclarant,
     source
   })
-  const showContacts = Boolean(showDeclarant && (declaration.declarant || hasSeparateDepositorValue))
+  const showContact = declaration.declarant && (!detailed || getContactRows(declaration.declarant).length > 0)
+  const showContacts = Boolean(showDeclarant && (showContact || hasSeparateDepositorValue))
   const hasFiles = (declaration.files?.length ?? 0) > 0
   const showFooter = hasFiles || showContacts
   const footerGridClassName = getFooterGridClassName({hasFiles, showContacts})
@@ -626,7 +642,7 @@ const DeclarationOverview = ({
               {contextTitle}
             </h2>
             <div className='break-words text-base font-semibold leading-snug text-gray-900'>
-              {context.primary}
+              {detailed && showDeclarant && declaration.declarant ? <DeclarantLink declarant={declaration.declarant} /> : context.primary}
             </div>
             {context.secondary && (
               <p className='fr-text--sm fr-mb-0 mt-1 break-words text-gray-600'>
@@ -636,11 +652,11 @@ const DeclarationOverview = ({
           </section>
 
           <section className='min-w-0'>
-            <h2 className='fr-text--xs fr-mb-2v font-semibold uppercase text-gray-500'>Index / Volumes</h2>
+            <h2 className='fr-text--xs fr-mb-2v font-semibold uppercase text-gray-500'>Période de déclaration</h2>
             <div className='break-words text-base font-semibold leading-snug text-gray-900'>
               {overviewLabels.periodLabel}
             </div>
-            {nature.label && (
+            {nature.label && nature.label !== depositDetail && (
               <div className='mt-1'>
                 <MetricKind
                   iconClassName={nature.iconClassName}
@@ -657,21 +673,17 @@ const DeclarationOverview = ({
           </section>
         </div>
 
+        {source?.nativeParameters?.length > 0 && <NativeParameters parameters={source.nativeParameters} source={source} declarationType={declaration?.type} />}
+
         {showFooter && (
           <div className={footerGridClassName}>
             {hasFiles && (
-              <section className='min-w-0'>
-                <h2 className='fr-text--xs fr-mb-2v font-semibold uppercase text-gray-500'>Fichiers ({declaration.files.length})</h2>
-                <FileList
-                  files={declaration.files}
-                  declarationType={declaration.declarationType}
-                />
-              </section>
+              <FileList detailed={detailed} files={declaration.files} declarationType={declaration.declarationType} />
             )}
 
             {showContacts && (
               <section className='grid min-w-0 gap-3'>
-                <ContactSummary declarant={declaration.declarant} label='Déclarant concerné' />
+                {showContact && <ContactSummary declarant={declaration.declarant} label={detailed ? 'Contact du déclarant' : 'Déclarant concerné'} showName={!detailed} />}
                 {hasSeparateDepositorValue && (
                   <ContactSummary declarant={declaration.createdByDeclarant} label='Déposée par' />
                 )}
@@ -682,7 +694,7 @@ const DeclarationOverview = ({
 
         {verification}
 
-        {declaration.comment && (
+        {declaration.comment && !isAutomaticFileComment(declaration) && (
           <div className='border-t border-gray-100 pt-4'>
             <Notice
               classes={{description: 'whitespace-pre-line break-words'}}

@@ -16,6 +16,7 @@ const PARAMETER_COLOR_ENTRIES = [
   ['temperature', '#B34000'],
   ['turbidite', '#CCB078'],
   ['niveau deau', '#D8C634'],
+  ['niveau piezometrique', '#6E4993'],
   ['conductivite', '#CE614A'],
   ['ph', '#FFCA00'],
   ['nitrates', '#21AB82'],

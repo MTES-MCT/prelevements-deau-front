@@ -8,6 +8,7 @@ import {Alert} from '@codegouvfr/react-dsfr/Alert'
 import {Button} from '@codegouvfr/react-dsfr/Button'
 import {SegmentedControl} from '@codegouvfr/react-dsfr/SegmentedControl'
 
+import {orderReunionEntries} from '@/lib/reunion-points.js'
 import UsageCombobox, {compareUsageOptions, findUsageOptionById, formatUsageOptionLabel} from '@/components/form/usage-combobox.js'
 import DateRangePicker from '@/components/ui/date-range-picker.js'
 import {useAuth} from '@/contexts/auth-context.js'
@@ -1221,7 +1222,7 @@ const QuickDeclarationForm = ({
 
   const points = useMemo(() => context?.points ?? [], [context?.points])
   const entryPoints = useMemo(
-    () => [...points].sort(comparePointsForEntry),
+    () => orderReunionEntries([...points].sort(comparePointsForEntry), getPointDisplayName),
     [points]
   )
   const seriesOrder = useMemo(() => entryPoints.map(point => ({

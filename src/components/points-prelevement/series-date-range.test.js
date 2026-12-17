@@ -1,6 +1,6 @@
 import test from 'ava'
 
-import {resolveSelectedParametersDateRange} from './series-date-range.js'
+import {includeSelectedDates, resolveSelectedParametersDateRange} from './series-date-range.js'
 
 const parameters = [
   {
@@ -88,4 +88,33 @@ test('resolveSelectedParametersDateRange falls back when the selected parameter 
     }),
     {start: '2026-06-26', end: '2026-06-26'}
   )
+})
+
+test('les relevés bornent la période affichée même si l’exploitation court de 1981 à 2035', t => {
+  const historical = [
+    {id: 'volume', minDate: '2023-01-01', maxDate: '2026-10-31'},
+    {id: 'niveau', minDate: '2024-06-01', maxDate: '2025-08-31'}
+  ]
+  const bounds = {parameters: historical, startDate: '1981-01-01T00:00:00.000Z', endDate: '2035-12-31T00:00:00.000Z'}
+  t.deepEqual(resolveSelectedParametersDateRange({...bounds, selectedParameters: ['volume', 'niveau']}), {
+    start: '2023-01-01', end: '2026-10-31'
+  })
+  t.deepEqual(resolveSelectedParametersDateRange({...bounds, selectedParameters: ['niveau'], startDate: '2025-01-01'}), {
+    start: '2025-01-01', end: '2025-08-31'
+  })
+  t.deepEqual(resolveSelectedParametersDateRange({...bounds, selectedParameters: ['volume'], endDate: '2024-06-01'}), {
+    start: '2023-01-01', end: '2024-06-01'
+  })
+})
+
+test('le curseur garde la fenêtre choisie même en dehors de la série suivante', t => {
+  const bounds = {start: '2023-01-01', end: '2024-07-29'}
+  t.deepEqual(includeSelectedDates(bounds, {start: '2025-01-01', end: '2025-04-02'}), {
+    start: '2023-01-01', end: '2025-04-02'
+  })
+  t.deepEqual(includeSelectedDates(bounds, {start: '2022-01-01', end: '2023-01-31'}), {
+    start: '2022-01-01', end: '2024-07-29'
+  })
+  t.deepEqual(includeSelectedDates(bounds, {start: '2023-01-04', end: '2023-01-04'}), bounds)
+  t.is(includeSelectedDates(bounds, null), bounds)
 })

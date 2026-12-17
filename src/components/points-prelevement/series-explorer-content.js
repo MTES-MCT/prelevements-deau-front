@@ -9,7 +9,7 @@ import AggregatedSeriesExplorer from '@/components/PrelevementsSeriesExplorer/ag
 const SeriesExplorer = ({
   hasParameters, title, titleComponent, subtitle, limitedScope, selectionScope,
   loadDetailedOptions, detailsLoading, detailsError,
-  fullDateRange, dateRange, onMeterRangeApply, selectedParameters, explorerStateKey,
+  fullDateRange, dateRange, sliderRange, zoomRange, onZoomChange, onMeterRangeApply, selectedParameters, explorerStateKey,
   aggregatedSeriesMap, parameterOptions, derivedDefaultParameters,
   temporalOperatorOptionsByParameter, resolvedTemporalOperatorsByParameter,
   defaultTemporalOperatorsByParameter, selectablePeriods, defaultPeriods,
@@ -53,6 +53,9 @@ const SeriesExplorer = ({
           selectablePeriods={selectablePeriods}
           defaultPeriods={defaultPeriods}
           dateRangeOverride={dateRange}
+          sliderRange={sliderRange}
+          zoomRange={zoomRange}
+          onZoomChange={onZoomChange}
           getVolumeValuesForRange={getVolumeValuesForRange}
           error={loadError}
           isLoading={isLoading}

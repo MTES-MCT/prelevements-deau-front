@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import VerificationBadge from '@/components/declarations/verification-badge.js'
+import {NativeParameters} from '@/components/declarations/native-series-label.js'
 
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
@@ -22,6 +23,7 @@ import {
   isTelemetrySource,
   sourceStateLabels
 } from '@/lib/declaration.js'
+import {currentReunionSource} from '@/lib/reunion-points.js'
 import {pointFlowTypeColors} from '@/lib/point-flow-types.js'
 import {formatNumber} from '@/utils/number.js'
 
@@ -462,7 +464,7 @@ function getNatureSection({declaration, isManual, isTelemetry, kind, periodLabel
           label: declarationType
         }
         : null,
-      tertiary: getDeclarationProcessingStatus(declaration, source) === 'COMPLETED' ? getDeclarationVolumeLabel(source) : null
+      tertiary: !source?.nativeParameters?.length && getDeclarationProcessingStatus(declaration, source) === 'COMPLETED' ? getDeclarationVolumeLabel(source) : null
     }
   }
 
@@ -698,6 +700,7 @@ const DeclarationSummaryContent = ({
           ))}
         </div>
       </div>
+      {source?.nativeParameters?.length > 0 && <NativeParameters parameters={source.nativeParameters} source={source} declarationType={declaration?.type} compact />}
     </article>
   )
 }
@@ -718,7 +721,7 @@ const DeclarationSummaryItem = ({
       declaration={declaration}
       preferUsageName={preferUsageName}
       showDeclarant={showDeclarant}
-      source={source}
+      source={currentReunionSource(source, declaration)}
     />
   )
 
@@ -735,11 +738,11 @@ const DeclarationSummaryItem = ({
   )
 }
 
-const DeclarationSummaryListHeader = ({showDeclarant = true}) => (
+const DeclarationSummaryListHeader = ({showDeclarant = true, hasParameters = false}) => (
   <div className={`hidden gap-2.5 border-b border-gray-200 bg-white px-3 py-1.5 text-[0.74rem] font-semibold leading-none text-gray-600 md:grid ${rowGridClassName} md:items-center`}>
     <div>Déclaration</div>
     <div>{showDeclarant ? 'Déclarant concerné / points' : 'Points'}</div>
-    <div>Index et volumes</div>
+    <div>{hasParameters ? 'Période et mesures' : 'Index et volumes'}</div>
     <div aria-hidden='true' />
   </div>
 )

@@ -7,8 +7,8 @@ import {chartSeriesIds} from '../../.github/scripts/chart-series-fixtures.mjs'
 const frontUrl = 'https://127.0.0.1:3443'
 test.use({ignoreHTTPSErrors: true})
 
-async function authenticate(context, {expired = false} = {}) {
-  const apiToken = `browser-test-chart-series-${randomUUID()}`
+async function authenticate(context, {expired = false, piezo = false} = {}) {
+  const apiToken = `browser-test-chart-series-${piezo ? 'piezo-' : ''}${randomUUID()}`
   const token = await encode({secret: 'browser-tests-only-never-a-real-secret', token: {
     sub: chartSeriesIds.collecteur, token: apiToken, role: 'ADMIN', permissions: [],
     apiExpiresAt: new Date(Date.now() + (expired ? -3600_000 : 3600_000)).toISOString(), infoRefreshedAt: Date.now(),
@@ -75,7 +75,7 @@ test('la fiche du point charge les séries avant hydratation et les réutilise s
   expect(aggregates(requests)).toHaveLength(2)
 })
 
-test('les dates ISO de l’exploitation chargent le graphique avec des bornes API sans heure', async ({page, context}) => {
+test('une exploitation de 1981 à 2035 ne charge que les dates effectives des relevés, sans heure', async ({page, context}) => {
   const apiToken = await authenticate(context)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -389,5 +389,49 @@ test('un changement d’agrégation annule la lecture précédente et ignore sa 
     await expect(totals).not.toContainText('999')
   } finally {
     releaseMaximum()
+  }
+})
+
+test('le changement de paramètre conserve les dates du curseur et permet de retrouver une mesure nulle hors zoom', async ({page, context}) => {
+  const apiToken = await authenticate(context)
+  await controlFixture(context, apiToken, {lateFlow: 'true'})
+  await page.goto(`${frontUrl}/declarants/${chartSeriesIds.collecteur}`)
+  const chart = page.getByRole('figure', {name: 'Graphique séries temporelles'})
+  await expect(chart).toBeVisible({timeout: 15_000})
+  await page.getByRole('slider').nth(1).press('ArrowLeft')
+  const selectedDates = page.getByText('1 janv. 2020 – 31 août 2026', {exact: true})
+  await expect(selectedDates).toBeVisible()
+  await page.getByRole('button', {name: 'Paramètres à afficher', exact: true}).click()
+  await page.getByRole('option', {name: /Volume prélevé/}).click()
+  await expect(page.getByText('Aucune donnée sur cette période', {exact: true})).toBeVisible()
+  await expect(selectedDates).toBeVisible()
+  await page.getByRole('button', {name: 'Voir toute la période', exact: true}).click()
+  await expect(chart).toBeVisible()
+  await expect(page.getByText('1 sept. 2026 – 1 sept. 2026', {exact: true})).toBeVisible()
+  await expect(page.getByText('Aucune donnée sur cette période', {exact: true})).toHaveCount(0)
+})
+
+test('les niveaux piézométriques utilisent une seule courbe et une précision de deux décimales', async ({page, context, isMobile}) => {
+  const apiToken = await authenticate(context, {piezo: true})
+  await page.goto(`${frontUrl}/declarants/${chartSeriesIds.collecteur}`)
+  const chart = page.getByRole('figure', {name: 'Graphique séries temporelles'})
+  await expect(chart).toBeVisible({timeout: 15_000})
+  const line = chart.locator('.MuiLineChart-line[d^="M"]')
+  await expect(line).toHaveCount(1)
+  await expect(page.getByText('1 janv. 2023 – 31 oct. 2026', {exact: true})).toBeVisible()
+  const operator = page.getByRole('combobox', {name: /Agrégation Niveau piézométrique/})
+  await expect(operator).toHaveValue('mean')
+  if (!isMobile) {
+    await line.evaluate(path => path.scrollIntoView({block: 'center'}))
+    const {x, y, width} = await line.boundingBox()
+    await page.mouse.move(x + width * 0.30, y + 25)
+    await expect(page.getByRole('tooltip')).toContainText(/\d+,\d{1,2}(?!\d)/)
+  }
+  for (const temporalOperator of ['min', 'max']) {
+    await operator.selectOption(temporalOperator)
+    await expect.poll(async () => aggregates(await getRequests(context, apiToken)).some(
+      ({query, completedAt}) => completedAt && query.temporalOperator === temporalOperator
+    )).toBe(true)
+    await expect(line).toHaveCount(1)
   }
 })

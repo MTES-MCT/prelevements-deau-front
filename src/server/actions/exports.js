@@ -18,6 +18,11 @@ export async function getDataExportOptionsAction() {
   return withErrorHandling(async () => fetchJSON('api/exports/options'))
 }
 
+export async function searchExportOptionsAction(filter, q) {
+  const params = new URLSearchParams({filter, q})
+  return withErrorHandling(async () => fetchJSON(`api/exports/options?${params}`), {forbiddenOnAccessDenied: false})
+}
+
 export async function getExportGlossaryAction() {
   return withErrorHandling(async () => fetchJSON('api/exports/glossary'), {forbiddenOnAccessDenied: false})
 }

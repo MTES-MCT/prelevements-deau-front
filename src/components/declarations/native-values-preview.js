@@ -3,6 +3,7 @@
 import {useState, useSyncExternalStore, useTransition} from 'react'
 
 import {formatMeasurementValue} from '@/lib/measurement-format.js'
+import {measurementUnit} from '@/lib/file-measurements.js'
 import {formatNativeDate} from '@/lib/native-declaration.js'
 import {getChunkValuesAction} from '@/server/actions/sources.js'
 
@@ -10,7 +11,7 @@ const subscribeToHydration = () => () => {}
 const getClientSnapshot = () => true
 const getServerSnapshot = () => false
 
-const NativeValuesPreview = ({sourceId, chunk}) => {
+function ValuesPage({sourceId, chunk, label = 'Voir les valeurs'}) {
   // Native details can toggle before React attaches the handler that loads values.
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [payload, setPayload] = useState(null)
@@ -21,7 +22,7 @@ const NativeValuesPreview = ({sourceId, chunk}) => {
 
   const load = (cursor, nextPage) => startTransition(async () => {
     setError(null)
-    const result = await getChunkValuesAction({sourceId, chunkId: chunk.id, cursor})
+    const result = await getChunkValuesAction({sourceId, chunkId: chunk.id, cursor}).catch(() => ({success: false}))
     if (!result.success) {
       setError({message: result.error || 'Les valeurs n’ont pas pu être chargées.', cursor, page: nextPage})
       return
@@ -35,7 +36,7 @@ const NativeValuesPreview = ({sourceId, chunk}) => {
     <details className='mt-2' inert={!hydrated} onToggle={event => {
       if (event.currentTarget.open && !payload && !busy && !error) load(undefined, 0)
     }}>
-      <summary className='cursor-pointer text-sm font-medium text-[#000091]' aria-disabled={!hydrated}>Voir les valeurs</summary>
+      <summary className='cursor-pointer text-sm font-medium text-[#000091]' aria-disabled={!hydrated}>{label}</summary>
       <div className='mt-2' aria-busy={busy}>
         {busy ? <p role='status'>Chargement des valeurs…</p> : error ? <div>
           <p className='fr-error-text' role='alert'>{error.message}</p>
@@ -45,11 +46,11 @@ const NativeValuesPreview = ({sourceId, chunk}) => {
             <table className='w-full min-w-[520px] text-sm'>
               <caption className='text-left text-sm fr-mb-1w'>Dates et heures de La Réunion</caption>
               <thead className='bg-gray-50 text-left text-xs uppercase text-gray-500'><tr>
-                <th className='px-3 py-2 font-medium'>Début / mesure</th>
-                <th className='px-3 py-2 font-medium'>Fin de période (exclue)</th>
-                <th className='px-3 py-2 font-medium'>Valeur</th>
-                <th className='px-3 py-2 font-medium'>Unité</th>
-                <th className='px-3 py-2 font-medium'>Remarque</th>
+                <th scope='col' className='px-3 py-2 font-medium'>Début / mesure</th>
+                <th scope='col' className='px-3 py-2 font-medium'>Fin de période (exclue)</th>
+                <th scope='col' className='px-3 py-2 font-medium'>Valeur</th>
+                <th scope='col' className='px-3 py-2 font-medium'>Unité</th>
+                <th scope='col' className='px-3 py-2 font-medium'>Remarque</th>
               </tr></thead>
               <tbody className='divide-y divide-gray-100'>{(payload.data ?? []).map(value => <tr key={value.id}>
                 <td className='px-3 py-2'>{formatNativeDate(value.periodStart)}</td>
@@ -57,7 +58,7 @@ const NativeValuesPreview = ({sourceId, chunk}) => {
                 <td className='px-3 py-2 tabular-nums'>
                   {formatMeasurementValue(value.value, value.metricTypeCode ?? chunk.metadata.parameter, value.unit ?? chunk.metadata.unit)}
                 </td>
-                <td className='px-3 py-2'>{value.unit ?? chunk.metadata.unit}</td>
+                <td className='px-3 py-2'>{measurementUnit({...chunk.metadata, unit: value.unit ?? chunk.metadata.unit}) || '—'}</td>
                 <td className='px-3 py-2'>{value.remark || '—'}</td>
               </tr>)}</tbody>
             </table>
@@ -74,4 +75,6 @@ const NativeValuesPreview = ({sourceId, chunk}) => {
   )
 }
 
-export default NativeValuesPreview
+export default function NativeValuesPreview({sourceId, chunk, label}) {
+  return <ValuesPage key={sourceId + ':' + chunk.id} sourceId={sourceId} chunk={chunk} label={label} />
+}

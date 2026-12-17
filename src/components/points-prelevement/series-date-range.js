@@ -1,9 +1,11 @@
+import {normalizeDate} from '@/utils/time.js'
+
 const toTimestamp = value => {
   if (!value) {
     return null
   }
 
-  const timestamp = new Date(value).getTime()
+  const timestamp = new Date(normalizeDate(value)).getTime()
   return Number.isNaN(timestamp) ? null : timestamp
 }
 
@@ -14,7 +16,7 @@ const getParameterId = parameter => parameter?.id
 
 /**
  * Resolve the date range for the parameters currently displayed.
- * Explicit bounds always win, including when only one bound is provided.
+ * Exploitation bounds limit the measurements without adding empty years.
  */
 export const resolveSelectedParametersDateRange = ({
   endDate = null,
@@ -55,17 +57,30 @@ export const resolveSelectedParametersDateRange = ({
     ? selectedBounds
     : collectBounds(false)
 
-  const range = {
-    start: startDate ?? fallbackBounds.start,
-    end: endDate ?? fallbackBounds.end
+  const lower = toTimestamp(startDate)
+  const upper = toTimestamp(endDate)
+  const first = toTimestamp(fallbackBounds.start)
+  const last = toTimestamp(fallbackBounds.end)
+  if ((lower !== null && last !== null && lower > last)
+    || (upper !== null && first !== null && upper < first)
+    || (lower !== null && upper !== null && lower > upper)) {
+    // Wholly disjoint: keep the exploitation window so the API cannot return
+    // measurements outside it. A single bound gives a one-day empty window.
+    return {start: startDate ?? endDate, end: endDate ?? startDate}
   }
-  const startTimestamp = toTimestamp(range.start)
-  const endTimestamp = toTimestamp(range.end)
-  if (startTimestamp !== null && endTimestamp !== null && startTimestamp > endTimestamp) {
-    // Metadata can describe readings entirely outside the exploitation period.
-    // Keep its explicit boundary and only bring the automatic one back inside.
-    if (startDate !== null && endDate === null) range.end = range.start
-    if (endDate !== null && startDate === null) range.start = range.end
+
+  return {
+    start: lower === null || (first !== null && first > lower) ? fallbackBounds.start : startDate,
+    end: upper === null || (last !== null && last < upper) ? fallbackBounds.end : endDate
   }
-  return range
+}
+
+// When the newly selected metric has a shorter history, keep the user's dates
+// reachable on the slider without expanding the scope sent to the API.
+export function includeSelectedDates(bounds, selectedDates) {
+  if (!selectedDates) return bounds
+  return {
+    start: !bounds.start || selectedDates.start < normalizeDate(bounds.start) ? selectedDates.start : bounds.start,
+    end: !bounds.end || selectedDates.end > normalizeDate(bounds.end) ? selectedDates.end : bounds.end
+  }
 }

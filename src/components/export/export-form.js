@@ -12,6 +12,7 @@ import Input from '@codegouvfr/react-dsfr/Input'
 import {Tab, Tabs} from '@mui/material'
 import {useSearchParams} from 'next/navigation'
 
+import ExportSearchFilter from '@/components/export/export-search-filter.js'
 import AgencyExportForm from '@/components/export/agency-export-form.js'
 import ExportFormHeader from '@/components/export/export-form-header.js'
 import GroupedMultiselect from '@/components/ui/GroupedMultiselect/index.js'
@@ -276,10 +277,16 @@ function buildExportFilterSummary(item, optionLabelMaps) {
     }]
   }
 
+  const pointIds = getArrayFilter(item.filters, 'pointIds')
+  const preleveurIds = getArrayFilter(item.filters, 'preleveurIds')
+  const parameters = getArrayFilter(item.filters, 'metricTypeCodes')
   const waterBodyTypes = getArrayFilter(item.filters, 'waterBodyTypes')
   const sandreZoneLabels = getSandreZoneFilterLabels(item.filters, optionLabelMaps.sandreZone)
 
   return [
+    ...(pointIds.length ? [{label: 'Points', value: pointIds.length}] : []),
+    ...(preleveurIds.length ? [{label: 'Préleveurs', value: preleveurIds.length}] : []),
+    ...(parameters.length ? [{label: 'Paramètres', value: formatSelectedFilterLabels(parameters)}] : []),
     ...(item.filters?.includeMeterReadings === true ? [{label: 'Index des compteurs', value: 'Inclus'}] : []),
     {
       label: 'Usages',
@@ -508,7 +515,7 @@ const ExportHistoryItem = ({
 }
 
 const exportTypes = [
-  {value: 'volumes', label: 'Volumes et index déclarés'},
+  {value: 'volumes', label: 'Données brutes de suivi'},
   {value: 'agence-eau', label: 'Export annuel Agence de l’eau'}
 ]
 
@@ -539,6 +546,10 @@ const ExportForm = ({
   const kind = !canExportVolumes || (agency && searchParams.get('type') === 'agence-eau') ? 'agence-eau' : 'volumes'
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const [exports, setExports] = useState([])
+  const [pointIds, setPointIds] = useState([])
+  const [preleveurIds, setPreleveurIds] = useState([])
+  const [metricTypeCodes, setMetricTypeCodes] = useState([])
+  const canIncludeIndexes = !metricTypeCodes.length || metricTypeCodes.includes('index')
   const [selectedUsageIds, setSelectedUsageIds] = useState([])
   const [selectedZoneIds, setSelectedZoneIds] = useState([])
   const [selectedSandreZoneIds, setSelectedSandreZoneIds] = useState([])
@@ -667,11 +678,14 @@ const ExportForm = ({
     await submitExport({
       startDate,
       endDate,
+      ...(pointIds.length > 0 && {pointIds}),
+      ...(preleveurIds.length > 0 && {preleveurIds}),
+      ...(metricTypeCodes.length > 0 && {metricTypeCodes}),
       usageIds: selectedUsageIds,
       zoneIds: selectedZoneIds,
       sandreZoneIds: selectedSandreZoneIds,
       waterBodyTypes: selectedWaterBodyTypes,
-      ...(options.canExportMeterReadings === true ? {includeMeterReadings} : {})
+      ...(options.canExportMeterReadings === true ? {includeMeterReadings: canIncludeIndexes && includeMeterReadings} : {})
     })
   }
 
@@ -800,7 +814,7 @@ const ExportForm = ({
             <form className='flex flex-col gap-4' onSubmit={handleVolumeSubmit}>
               <fieldset disabled={!hydrated} className='m-0 flex min-w-0 flex-col gap-4 border-0 p-0'>
                 <ExportFormHeader kind='volumes' title='Paramètres de l’export'>
-                  L’onglet Données contient les volumes et les index déclarés lorsqu’ils sont disponibles. La génération du fichier peut prendre quelques minutes selon la période et le nombre de points concernés. Une fois prêt, il est disponible dans l’historique en bas de cette page.
+                  Téléchargez un fichier Excel contenant les données brutes de suivi (index, volumes, débits…) des points de prélèvement de votre territoire, pour la période de votre choix.
                 </ExportFormHeader>
 
                 <div className='flex flex-col gap-2'>
@@ -849,48 +863,64 @@ const ExportForm = ({
                 <div className='flex flex-col gap-4 border-t border-gray-200 pt-4'>
                   <div>
                     <h2 className='fr-h5 fr-mb-1w'>
-                      Paramètres optionnels
+                      Filtres facultatifs
                     </h2>
                     <p className='fr-text--sm fr-mb-0 text-gray-700'>
-                      Par défaut, le fichier d’export contiendra toutes les options possibles ci-dessous.
+                      Sans filtre, toutes les données brutes accessibles sur la période sont incluses.
                     </p>
                   </div>
 
-                  <GroupedMultiselect
-                    label='Usages'
-                    placeholder='Tous les usages'
-                    options={usageOptions}
-                    value={selectedUsageIds}
-                    onChange={setSelectedUsageIds}
-                  />
+                  <div className='grid min-w-0 items-end gap-4 md:grid-cols-2'>
+                    <ExportSearchFilter filter='points' label='Points de prélèvement' placeholder='Tous les points'
+                      value={pointIds} onChange={setPointIds} />
+                    <ExportSearchFilter filter='preleveurs' label='Préleveurs' placeholder='Tous les préleveurs'
+                      value={preleveurIds} onChange={setPreleveurIds} />
+                    <GroupedMultiselect
+                      searchable
+                      showCheckboxes
+                      label='Paramètres de mesure'
+                      placeholder='Tous les paramètres'
+                      options={(options.parameters ?? []).map(item => ({...item, content: item.label}))}
+                      value={metricTypeCodes}
+                      onChange={setMetricTypeCodes}
+                    />
+                    <GroupedMultiselect
+                      label='Usages'
+                      placeholder='Tous les usages'
+                      options={usageOptions}
+                      value={selectedUsageIds}
+                      onChange={setSelectedUsageIds}
+                    />
 
-                  <GroupedMultiselect
-                    label='Zones'
-                    placeholder='Toutes les zones accessibles'
-                    options={zoneOptions}
-                    value={selectedZoneIds}
-                    onChange={setSelectedZoneIds}
-                  />
+                    <GroupedMultiselect
+                      label='Zones'
+                      placeholder='Toutes les zones accessibles'
+                      options={zoneOptions}
+                      value={selectedZoneIds}
+                      onChange={setSelectedZoneIds}
+                    />
 
-                  <GroupedMultiselect
-                    searchable
-                    label='Zones hydrologiques SANDRE'
-                    hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
-                    placeholder='Toutes les zones hydrologiques SANDRE'
-                    options={sandreZoneOptions}
-                    value={selectedSandreZoneIds}
-                    onChange={setSelectedSandreZoneIds}
-                  />
+                    <GroupedMultiselect
+                      searchable
+                      label='Zones hydrologiques SANDRE'
+                      hint='Les points situés dans au moins une des zones sélectionnées seront inclus.'
+                      placeholder='Toutes les zones hydrologiques SANDRE'
+                      options={sandreZoneOptions}
+                      value={selectedSandreZoneIds}
+                      onChange={setSelectedSandreZoneIds}
+                    />
 
-                  <GroupedMultiselect
-                    label='Type de milieu du point'
-                    placeholder='Tous les types de milieu'
-                    options={waterBodyTypeOptions}
-                    value={selectedWaterBodyTypes}
-                    onChange={setSelectedWaterBodyTypes}
-                  />
+                    <GroupedMultiselect
+                      label='Type de milieu du point'
+                      placeholder='Tous les types de milieu'
+                      options={waterBodyTypeOptions}
+                      value={selectedWaterBodyTypes}
+                      onChange={setSelectedWaterBodyTypes}
+                    />
 
-                  {options.canExportMeterReadings === true && (
+                  </div>
+
+                  {options.canExportMeterReadings === true && canIncludeIndexes && (
                     <Checkbox
                       options={[{
                         label: 'Inclure les index des compteurs (nouvel onglet)',

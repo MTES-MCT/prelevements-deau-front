@@ -4,7 +4,7 @@ import {
   useCallback, useEffect, useMemo, useRef, useState
 } from 'react'
 
-import {resolveSelectedParametersDateRange} from '@/components/points-prelevement/series-date-range.js'
+import {includeSelectedDates, resolveSelectedParametersDateRange} from '@/components/points-prelevement/series-date-range.js'
 import {getMeterSeriesQuery, METER_SERIES_LIMIT} from '@/components/points-prelevement/meter-series.js'
 import {buildChartSeriesQuery, loadChartSeries} from '@/lib/chart-series.js'
 import {loadChartSeriesProgressively} from '@/lib/chart-series-loader.js'
@@ -159,6 +159,11 @@ const useSeriesExplorer = ({
   )
   const selectionScope = JSON.stringify([collecteurId, pointIds, preleveurId, exploitationId, selectedParameters, fullDateRange.start, fullDateRange.end])
   const dateRange = requestedMeterRange?.scope === selectionScope ? requestedMeterRange.range : fullDateRange
+  const zoomScope = JSON.stringify([collecteurId, pointIds, preleveurId, exploitationId, startDate, endDate])
+  const [zoom, setZoom] = useState(null)
+  const zoomRange = zoom?.scope === zoomScope ? zoom.range : null
+  const onZoomChange = useCallback(range => setZoom(range ? {scope: zoomScope, range} : null), [zoomScope])
+  const sliderRange = useMemo(() => includeSelectedDates(dateRange, zoomRange), [dateRange, zoomRange])
   const selectablePeriods = useMemo(
     () => calculateSelectablePeriodsFromDateRange(dateRange.start, dateRange.end),
     [dateRange.end, dateRange.start]
@@ -167,15 +172,9 @@ const useSeriesExplorer = ({
     () => extractDefaultPeriodsFromDateRange(dateRange.start, dateRange.end),
     [dateRange.end, dateRange.start]
   )
-  const dateRangeKey = `${dateRange.start ?? ''}:${dateRange.end ?? ''}`
-  const explorerStateKey = `${selectedParameters.join('|')}:${dateRangeKey}`
-  const initialDisplayFrequency = useMemo(
-    () => resolveInitialDisplayFrequency({
-      startDate: dateRange.start,
-      endDate: dateRange.end
-    }),
-    [dateRange.end, dateRange.start]
-  )
+  const explorerStateKey = JSON.stringify([selectionScope, sliderRange.start, sliderRange.end])
+  const visibleRange = zoomRange ?? dateRange
+  const initialDisplayFrequency = resolveInitialDisplayFrequency({startDate: visibleRange.start, endDate: visibleRange.end})
   const [parameterTemporalOperators, setParameterTemporalOperators] = useState({})
   const [targetDisplayFrequency, setTargetDisplayFrequency] = useState(initialDisplayFrequency)
   const [loadState, setLoadState] = useState({key: null, series: EMPTY_SERIES_MAP, errors: EMPTY_SERIES_MAP, pending: []})
@@ -425,8 +424,11 @@ const useSeriesExplorer = ({
   return {
     hasParameters, title, titleComponent, subtitle, limitedScope, selectionScope,
     loadDetailedOptions, detailsLoading, detailsError,
-    fullDateRange, dateRange,
-    onMeterRangeApply: range => setRequestedMeterRange({scope: selectionScope, range}),
+    fullDateRange, dateRange, sliderRange, zoomRange, onZoomChange,
+    onMeterRangeApply: range => {
+      setZoom(null)
+      setRequestedMeterRange({scope: selectionScope, range})
+    },
     selectedParameters, explorerStateKey, aggregatedSeriesMap, parameterOptions,
     derivedDefaultParameters, temporalOperatorOptionsByParameter,
     resolvedTemporalOperatorsByParameter, defaultTemporalOperatorsByParameter,

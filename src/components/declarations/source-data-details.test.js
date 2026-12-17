@@ -79,6 +79,23 @@ test('les séries du même point conservent leurs paramètres, unités et points
   t.true(articles[3].textContent.includes('Suivi commun avec 10 | Source A · 11 | Source B'))
 })
 
+test('un unique volume nul affiche directement sa date et sa valeur', t => {
+  const declaration = {type: 'template-file', dataSourceType: 'SPREADSHEET', files: [{id: 'file', filename: 'Volumes.xlsx', url: '/file.xlsx'}]}
+  const source = {id: 'source', type: 'DECLARATION', chunks: [{
+    id: 'chunk', pointPrelevementId: 'point', pointPrelevement: {id: 'point', name: 'Forage', flowType: 'PRELEVEMENT'},
+    minDate: '2025-01-06', maxDate: '2025-02-03', metadata: {provider: 'template_file'},
+    chunkValues: [{id: 'row', metricTypeCode: 'volume', valueKind: 'DECLARED', periodStart: '2025-01-06',
+      periodEnd: '2025-02-03', unit: 'm3', value: '0', frequency: '1 day'}]
+  }]}
+  const page = htmlParser.parse(renderToStaticMarkup(createElement(SourceDataDetails, {source, declaration})))
+  const article = page.querySelector('article')
+  t.true(article.textContent.includes('Volume prélevé (m³)'))
+  t.true(article.textContent.includes('0 m³'))
+  t.true(article.textContent.includes('06/01/2025 – 03/02/2025'))
+  t.is(article.querySelector('a[download]').getAttribute('href'), '/file.xlsx')
+  t.is(article.querySelector('button'), null)
+})
+
 test('les remarques de fonctionnement et de série restent rattachées à leur mesure', t => {
   const source = {
     id: 'source', type: 'DECLARATION', metadata: {nativeTemporal: true},

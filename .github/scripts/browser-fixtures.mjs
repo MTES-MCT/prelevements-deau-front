@@ -182,7 +182,15 @@ const api = createServer(async (request, response) => {
   }
 
   if (meterRole && pathname === '/api/exports/options') {
+    const filter = new URL(request.url, 'http://127.0.0.1:3431').searchParams.get('filter')
+    if (filter) {
+      const items = filter === 'points'
+        ? [{value: targetId, label: '901 - Grand Bras témoin'}, {value: streamId, label: '902 - Petit Bras témoin'}]
+        : [{value: zoneId, label: 'Régie des eaux'}]
+      return send(200, {items, hasMore: false})
+    }
     return send(200, {
+      parameters: ['Volume', 'Index', 'Débit', 'Conductivité', 'Niveau piézométrique', 'Température'].map(label => ({value: label.toLowerCase(), label})),
       canExportMeterReadings: meterRole === 'ADMIN', usages: [], sandreZones: [], waterBodyTypes: [],
       zones: standardExport ? [{id: targetId, type: 'SAGE', name: 'Zone de l’export classique'}] : [],
       ...(annualExport && {agency: {

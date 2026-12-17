@@ -12,8 +12,10 @@ function IssueGroup({group}) {
   const count = group.issues.length
   const lines = group.rows.size
   const entries = group.issues.slice(offset, offset + PAGE_SIZE)
-  const quantity = group.occurrences > count
-    ? `${group.occurrences} occurrences · Seule la première est détaillée`
+  const grouped = group.occurrences > count
+  const omitted = group.issues[0]?.code === 'ADDITIONAL_ISSUES'
+  const quantity = grouped || omitted
+    ? `${group.occurrences} occurrence${group.occurrences > 1 ? 's' : ''}${omitted ? '' : ' · Seule la première est détaillée'}`
     : lines > 0 && `${lines} ligne${lines > 1 ? 's' : ''}`
   const summary = [group.sheet, quantity].filter(Boolean).join(' · ')
 
@@ -41,12 +43,17 @@ function IssueGroup({group}) {
   )
 }
 
-export default function FileReport({report}) {
+export default function FileReport({report, inline = false}) {
   const hydrated = useHydrated()
   const [expanded, setExpanded] = useState(false)
   const result = useMemo(() => Array.isArray(report?.errors) ? groupFileIssues(report.errors, report) : null, [report])
   if (!result) return null
   const {errorCount, warningCount, groups} = result
+  const issues = groups.length > 0 && (inline || expanded) && (
+    <ul className={inline ? 'fr-raw-list mt-4 divide-y divide-gray-200 [&>li]:py-3' : 'fr-raw-list'}>
+      {groups.map(group => <IssueGroup key={group.key} group={group} />)}
+    </ul>
+  )
   return (
     <div className='mt-1 min-w-0'>
       <div className='flex flex-wrap items-center gap-2'>
@@ -54,10 +61,10 @@ export default function FileReport({report}) {
         {warningCount > 0 && <span className='fr-badge fr-badge--sm fr-badge--warning'>{warningCount} avertissement{warningCount > 1 ? 's' : ''}</span>}
         {!groups.length && <span className='fr-badge fr-badge--sm fr-badge--success'>Valide</span>}
       </div>
-      {groups.length > 0 && (
+      {inline ? issues : groups.length > 0 && (
         <details inert={!hydrated} onToggle={event => setExpanded(event.currentTarget.open)}>
           <summary aria-disabled={!hydrated} className='fr-text--sm fr-mb-1w mt-1 cursor-pointer text-[#000091]'>Voir le détail</summary>
-          {expanded && <ul className='fr-raw-list'>{groups.map(group => <IssueGroup key={group.key} group={group} />)}</ul>}
+          {issues}
         </details>
       )}
     </div>

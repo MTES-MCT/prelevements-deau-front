@@ -11,6 +11,24 @@ export const nativeReadingScenarios = [
   {name: 'winter-time', day: '2026-01-01', instant: '2026-01-01T00:01:23.000Z', dateLabel: '01/01/2026', exactLabel: '01/01/2026 04:01:23'}
 ]
 
+const monthlyVolume = {
+  value: '0', unit: 'm³', remark: 'Volume du mois',
+  periodStart: '2025-12-31T20:00:00.000Z', periodEnd: '2026-01-31T20:00:00.000Z'
+}
+
+function nativeValues(chunk) {
+  if (chunk.singleMeasurement) return [chunk.singleMeasurement]
+  const volume = chunk.metadata.parameter === 'volume'
+  return Array.from({length: chunk._count.chunkValues}, (_, i) => {
+    const start = Date.UTC(2026, 0, 1, 0, 1, 23) + i * 3600000
+    return volume
+      ? {id: `volume-${i}`, periodStart: new Date(Date.UTC(2026, i, 0, 20)).toISOString(),
+        periodEnd: new Date(Date.UTC(2026, i + 1, 0, 20)).toISOString(), value: i ? '42' : '0.123456789012345', unit: 'm³'}
+      : {id: `temperature-${i}`, periodStart: new Date(start).toISOString(), periodEnd: new Date(start).toISOString(),
+        value: i === 50 ? '999.000000000000001' : String(22 + Math.sin(i / 3)), unit: 'degrés Celsius', remark: 'Mesure originale'}
+  })
+}
+
 export async function handleNativeDeclarationFixture(request, send) {
   const authorization = request.headers.authorization
   if (!isNativeDeclarationFixture(authorization)) return false
@@ -28,6 +46,21 @@ export async function handleNativeDeclarationFixture(request, send) {
     chunks: ['volume', 'température'].map((parameter, index) => ({id: `native-${index}`, instructionStatus: 'AUTOMATICALLY_VALIDATED', canReconcile: false,
       pointPrelevementId: 'synthetic-point', pointPrelevement: {id: 'synthetic-point', name: 'Forage synthétique', flowType: 'PRELEVEMENT'},
       metadata: {nativeTemporal: true, parameter, frequency: index ? 'instant' : '1 month', unit: index ? 'degrés Celsius' : 'm³'}, minDate: '2026-01-01', maxDate: '2026-01-31', _count: {chunkValues: index ? 51 : 1}, chunkValues: []}))}
+  source.chunks[0].singleMeasurement = monthlyVolume
+  if (authorization.includes('-no-values-')) {
+    source.chunks = [{...source.chunks[1], _count: {chunkValues: 0}}]
+  }
+  if (authorization.includes('-periods-')) {
+    declaration.type = 'template-file'
+    declaration.files = [{id: 'file', filename: 'Périodes.xlsx'}]
+    source.metadata = {}
+    source.chunks = [{...source.chunks[0], metadata: {provider: 'template_file'}, singleMeasurement: null,
+      _count: {chunkValues: 2}, chunkValues: [0, 1].map(i => ({
+        id: 'volume-' + i, value: i ? '925000.3' : '0', unit: 'm³', metricTypeCode: 'volume', valueKind: 'DECLARED',
+        periodStart: i ? '2026-01-10T00:00:00Z' : '2026-01-01T00:00:00Z',
+        periodEnd: i ? '2026-01-31T00:00:00Z' : '2026-01-09T00:00:00Z'
+      }))}]
+  }
   if (authorization.includes('-verification-')) {
     source.metadata.provenance = 'DN'
     if (authorization.includes('-empty-')) {
@@ -72,6 +105,7 @@ export async function handleNativeDeclarationFixture(request, send) {
   }
   if (readingScenario) {
     source.chunks = [{...source.chunks[0], minDate: `${readingScenario.day}T00:00:00.000Z`, maxDate: `${readingScenario.day}T00:00:00.000Z`,
+      singleMeasurement: {value: '1234', periodStart: readingScenario.instant, periodEnd: readingScenario.instant, unit: 'm³'},
       metadata: {nativeTemporal: true, parameter: 'index', frequency: 'instant', unit: 'm³'}, _count: {chunkValues: 1}}]
   }
   if (authorization.includes('-historical-replay-') || authorization.includes('-ordinary-replay-')) {
@@ -94,6 +128,8 @@ export async function handleNativeDeclarationFixture(request, send) {
     source.chunks[0].metadata.commentaire = 'Volume confirmé'
     declaration.comment = 'Dépôt synthétique\nDossier DN n°12345'
     source.chunks[0].metadata.totalWaterVolumeWithdrawn = 123.456
+    source.chunks[1].nativeStats = {min: 0, avg: 18.5, max: 23}
+    source.chunks[0].singleMeasurement = {...monthlyVolume, value: '123.456'}
     for (const chunk of source.chunks) {
       chunk.pointPrelevement.coordinates = {type: 'Point', coordinates: [55.5, -21]}
     }
@@ -101,6 +137,23 @@ export async function handleNativeDeclarationFixture(request, send) {
       source.chunks[1].pointPrelevementId = null
       source.chunks[1].pointPrelevement = null
     }
+  }
+  if (authorization.includes('-detailed-')) {
+    source.chunks[0]._count.chunkValues = 2
+    source.chunks[0].maxDate = '2026-02-28'
+    delete source.chunks[0].singleMeasurement
+    source.nativeParameters = source.chunks.map(({metadata, pointPrelevement}) => ({
+      parameter: metadata.parameter, unit: metadata.unit, flowType: pointPrelevement.flowType
+    }))
+    declaration.type = 'reunion_multi_param'
+    declaration.declarationType = {name: 'Réunion – suivi détaillé'}
+    declaration.files = [{id: 'file', filename: 'Suivi.xlsx', nativeColumns: [
+      {sheet: 'Data | T=autre', column: 3, originalParameter: 'Index', hasValues: false, commentaire: 'Relève terrain mensuelle'}
+    ]}]
+    source.chunks.forEach((chunk, index) => {
+      chunk.sourceFileIds = ['file']
+      Object.assign(chunk.metadata, {sheet: 'Data | T=1 mois', column: index + 3, originalParameter: chunk.metadata.parameter})
+    })
   }
   if (pathname === `/api/sources/${nativeIds.source}`) return respond({success: true, data: {...source, declaration}})
   if (pathname === `/api/declarations/${nativeIds.declaration}`) return respond({success: true, data: {...declaration, source}})
@@ -111,14 +164,25 @@ export async function handleNativeDeclarationFixture(request, send) {
   if (pathname === '/api/sources/me') return respond({success: true, data: {items: [{...source, declaration}], pagination: {page: 1, pageSize: 25, total: 1}}})
   if (pathname.endsWith('/values') && pathname.startsWith(`/api/sources/${nativeIds.source}/chunks/`)) {
     requests.get(authorization).push(Object.fromEntries(searchParams))
-    if (readingScenario) return respond({success: true, data: {total: 1, nextCursor: null, data: [{id: 'synthetic-index', periodStart: readingScenario.instant, periodEnd: readingScenario.instant, value: '1234', unit: 'm³'}]}})
-    const volume = pathname.includes('/native-0/')
+    const chunk = source.chunks.find(item => item.id === pathname.split('/').at(-2))
+    if (!chunk) {
+      send(404, {message: 'Série inconnue'})
+      return true
+    }
+
+    const rows = nativeValues(chunk)
+    const total = rows.length
+    if (searchParams.get('view') === 'chart') {
+      if (chunk.metadata.parameter === 'température') {
+        rows[0].remarkEnd = rows.at(-1).periodStart
+        rows[0].remarkCount = total
+        for (const row of rows.slice(1)) delete row.remark
+      }
+      return respond({success: true, data: {total, data: rows}})
+    }
     const offset = searchParams.get('cursor') ? 50 : 0
-    return respond({success: true, data: {total: volume ? 1 : 51, nextCursor: volume || offset ? null : 'last-49',
-      data: Array.from({length: volume || offset ? 1 : 50}, (_, index) => ({id: `value-${offset + index}`,
-        periodStart: volume ? '2025-12-31T20:00:00.000Z' : '2026-01-01T00:01:23.000Z',
-        periodEnd: volume ? '2026-01-31T20:00:00.000Z' : '2026-01-01T00:01:23.000Z',
-        value: offset ? '999.000000000000001' : '0.123456789012345', unit: volume ? 'm³' : 'degrés Celsius', remark: volume ? 'Volume du mois' : 'Mesure originale'}))}})
+    return respond({success: true, data: {total, nextCursor: total > offset + 50 ? 'last-49' : null,
+      data: rows.slice(offset, offset + 50)}})
   }
   return false
 }

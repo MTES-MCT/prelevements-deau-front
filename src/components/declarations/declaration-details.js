@@ -9,7 +9,7 @@ import {useRouter} from 'next/navigation'
 import PointReconciliationPanel from '@/components/declarations/point-reconciliation-panel.js'
 import SourceDataDetails from '@/components/declarations/source-data-details.js'
 import {getDeclarationProcessingStatus, isDeclarationTreatmentPending, isEmptyDnDeclaration, isPointReconciliationRelevant, sourceStateLabels} from '@/lib/declaration.js'
-import {isNativeDeclaration} from '@/lib/native-declaration.js'
+import {isMeasurementFile} from '@/lib/file-measurements.js'
 
 const REFRESH_INTERVAL = 3000
 
@@ -109,7 +109,9 @@ const DeclarationDetails = ({
         </p>
       )}
       {content}
-      {isNativeDeclaration(source) && showReconciliation && !isPending && !hasFailed && <SourceDataDetails currentRole={currentRole} declaration={declaration} preferUsageName={preferUsageName} source={source} />}
+      {showReconciliation && !isPending && !hasFailed && isMeasurementFile(declaration, source) && source?.chunks?.length > 0 && (
+        <SourceDataDetails currentRole={currentRole} declaration={declaration} preferUsageName={preferUsageName} source={source} />
+      )}
     </div>
   )
 }

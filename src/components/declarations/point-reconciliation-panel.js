@@ -16,6 +16,9 @@ import {Dialog, DialogActions, DialogContent, DialogTitle} from '@mui/material'
 import dynamic from 'next/dynamic'
 
 import DeclarationPointsChangeRequestAction from '@/components/declarations/declaration-points-change-request-action.js'
+import {currentReunionSeries} from '@/lib/reunion-points.js'
+import {fileSeries, isMeasurementFile} from '@/lib/file-measurements.js'
+import FileSectionHeading, {fileSectionClassName} from '@/components/declarations/file-section-heading.js'
 import NativeSeriesLabel, {getNativeSeriesLabel} from '@/components/declarations/native-series-label.js'
 import DeferredRender from '@/components/ui/deferred-render.js'
 import {
@@ -25,6 +28,7 @@ import {
 import {getDeclarantTitleFromDeclarant} from '@/lib/declarants.js'
 import {getDeclarationPointDisplayName} from '@/lib/declaration-point-name.js'
 import {getDeclarationVolumeLabel} from '@/lib/declaration-volume-label.js'
+import {getNativeSeriesSummary} from '@/lib/native-series-summary.js'
 import {getCountingCodeLabel, withCountingCode} from '@/lib/exploitation-identity.js'
 import {
   getDeclarationMapPoints,
@@ -185,12 +189,10 @@ function getAssociationLabel({chunk, isSelected}) {
   return isSelected ? 'Choisissez un point sur la carte' : 'Aucune association'
 }
 
-function getChunkSearchText(chunk, index) {
-  const series = getNativeSeriesLabel(chunk)
+function getChunkSearchText(chunk, index, labels) {
   return normalizeSearchValue([
     getChunkTitle(chunk, index),
-    series?.label,
-    series?.sharedLabel,
+    ...labels.flatMap(series => [series.label, series.sharedLabel]),
     getRawPointName(chunk),
     getChunkPointName(chunk),
     getChunkPreleveurLabel(chunk),
@@ -305,6 +307,8 @@ function focusChunkListItem(currentItem, targetIndex) {
 const ChunkListItem = ({
   canDetach = false,
   chunk,
+  labels,
+  detailed,
   feedbackMessage = null,
   index,
   itemRef,
@@ -317,9 +321,9 @@ const ChunkListItem = ({
 }) => {
   const matched = isChunkMatched(chunk)
   const chunkTitle = getChunkTitle(chunk, index)
-  const series = getNativeSeriesLabel(chunk)
-  const redundantAssociation = series?.label && !showStatus && !canChangeChunkPointAssociation(chunk) && chunkTitle === getChunkPointName(chunk)
+  const redundantAssociation = labels.length > 0 && !showStatus && !canChangeChunkPointAssociation(chunk) && chunkTitle === getChunkPointName(chunk)
   const volumeLabel = getDeclarationVolumeLabel(chunk, ' • ')
+  const summary = detailed && (volumeLabel.replaceAll(' m³', '\u00a0m³') || getNativeSeriesSummary(chunk))
   const preleveurLabel = getChunkPreleveurLabel(chunk)
   const usageLabel = formatUsageReference(chunk.usage)
   const flowTypeLabel = chunk.flowType ? getPointFlowTypeLabel(chunk.flowType) : null
@@ -369,7 +373,7 @@ const ChunkListItem = ({
       data-chunk-list-item='true'
       role='button'
       tabIndex={0}
-      aria-label={[`Sélectionner ${chunkTitle}`, series?.label, series?.sharedLabel].filter(Boolean).join(' — ')}
+      aria-label={[`Sélectionner ${chunkTitle}`, ...labels.flatMap(series => [series.label, series.detail, series.sharedLabel]), summary].filter(Boolean).join(' — ')}
       aria-pressed={isSelected}
       onClick={onSelect}
       onKeyDown={handleKeyDown}
@@ -386,7 +390,8 @@ const ChunkListItem = ({
               </span>
             )}
           </div>
-          <NativeSeriesLabel series={series} />
+          {labels.map(series => <NativeSeriesLabel key={series.label} series={series} />)}
+          {summary && <div className='mt-1 text-xs tabular-nums text-gray-700'>{summary}</div>}
           {!redundantAssociation && (
             <div
               className={matched ? 'truncate text-xs text-[#18753c]' : 'truncate text-xs text-gray-600'}
@@ -404,7 +409,7 @@ const ChunkListItem = ({
 
           {showUsage && usageLabel && <UsageReference label={usageLabel} usage={chunk.usage} />}
 
-          {volumeLabel && (
+          {!detailed && volumeLabel && (
             <div className='mt-2 text-xs text-gray-600'>
               {volumeLabel}
             </div>
@@ -449,7 +454,7 @@ const MapLegendCheckbox = ({
   onChange
 }) => (
   <label
-    className={`inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 text-sm font-medium transition-colors ${checked ? checkedClassName : 'border-gray-300 bg-white text-gray-600 hover:border-gray-400'}`}
+    className={`inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 border px-2 py-1 text-sm font-medium transition-colors ${checked ? checkedClassName : 'border-gray-300 bg-white text-gray-600 hover:border-gray-400'}`}
     htmlFor={inputId}
   >
     <input
@@ -531,7 +536,8 @@ const PointReconciliationPanel = ({
   const unmatchedOnlyInputId = useId()
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
   const selectedChunkItemRef = useRef(null)
-  const chunks = useMemo(() => source?.chunks ?? [], [source?.chunks])
+  const detailed = isMeasurementFile(declaration, source)
+  const chunks = useMemo(() => currentReunionSeries(source?.chunks ?? [], declaration), [source?.chunks, declaration])
   const remainingCount = chunks.filter(chunk => !isChunkMatched(chunk)).length
   const totalCount = chunks.length
   const firstUnmatchedChunk = useMemo(
@@ -676,8 +682,12 @@ const PointReconciliationPanel = ({
     [chunks, selectedChunk, availablePoints]
   )
   const chunkItems = useMemo(
-    () => chunks.map((chunk, index) => ({chunk, index})),
-    [chunks]
+    () => chunks.map((chunk, index) => {
+      const series = detailed ? fileSeries(chunk, {labelsOnly: true, declarationType: declaration?.type}) : [chunk]
+      const labels = series.map(getNativeSeriesLabel).filter(Boolean)
+      return {chunk, index, labels: [...new Map(labels.map(label => [label.label, label])).values()]}
+    }),
+    [chunks, detailed, declaration?.type]
   )
   const searchableChunkItems = useMemo(
     () => shouldShowAssociationWorkflow && showOnlyUnmatched
@@ -686,12 +696,14 @@ const PointReconciliationPanel = ({
     [chunkItems, shouldShowAssociationWorkflow, showOnlyUnmatched]
   )
   const visibleChunkItems = useMemo(() => searchableChunkItems
-    .filter(({chunk, index}) => matchesSearchTerms(
-      getChunkSearchText(chunk, index),
+    .filter(({chunk, index, labels}) => matchesSearchTerms(
+      getChunkSearchText(chunk, index, labels),
       chunkSearch
     )), [chunkSearch, searchableChunkItems])
-  const visibleChunkCounterLabel = `${visibleChunkItems.length}/${totalCount} ligne${totalCount > 1 ? 's' : ''}`
-  const totalChunkCounterLabel = `${totalCount} ligne${totalCount > 1 ? 's' : ''}`
+  const oneSeriesPerLine = detailed && chunkItems.every(item => item.labels.length === 1)
+  const itemLabel = oneSeriesPerLine ? 'série' : 'ligne'
+  const visibleChunkCounterLabel = `${visibleChunkItems.length}/${totalCount} ${itemLabel}${totalCount > 1 ? 's' : ''}`
+  const totalChunkCounterLabel = `${totalCount} ${itemLabel}${totalCount > 1 ? 's' : ''}`
   const filteredMapPoints = useMemo(() => {
     const sourceFlowType = getChunkSourceFlowType(selectedChunk)
 
@@ -983,7 +995,7 @@ const PointReconciliationPanel = ({
   const pointsChangePeriodLabel = getSourcePeriodLabel(source)
 
   return (
-    <section className='fr-mb-4w border border-gray-200 bg-white p-5 md:p-6'>
+    <section className={fileSectionClassName}>
       <div className='mb-4 flex flex-col gap-3 md:flex-row md:items-start md:justify-between'>
         <div>
           {shouldShowAssociationWorkflow ? (
@@ -991,14 +1003,10 @@ const PointReconciliationPanel = ({
               {ASSOCIATION_INTRO}
             </h2>
           ) : (
-            <>
-              <h2 className='fr-h4 fr-mb-1v'>Points de prélèvement déclarés</h2>
-              <p className='fr-text--sm fr-mb-0 text-gray-600'>
-                {source?.metadata?.nativeTemporal
-                  ? `${totalCount} série${totalCount > 1 ? 's' : ''} de mesures dans le fichier.`
-                  : `${totalCount} point${totalCount > 1 ? 's' : ''} détecté${totalCount > 1 ? 's' : ''} dans le fichier.`}
-              </p>
-            </>
+            <FileSectionHeading title='Points déclarés'>
+              {totalChunkCounterLabel}
+              {declaration?.files?.length > 0 && ` · ${declaration.files.length} fichier${declaration.files.length > 1 ? 's' : ''}`}
+            </FileSectionHeading>
           )}
         </div>
 
@@ -1051,10 +1059,10 @@ const PointReconciliationPanel = ({
         />
       )}
 
-      <div className='fr-mt-3w grid gap-4 lg:grid-cols-[minmax(280px,420px)_1fr]'>
-        <div id={POINTS_TO_ASSOCIATE_ANCHOR_ID}>
+      <div className='fr-mt-3w grid grid-cols-1 gap-4 lg:grid-cols-[minmax(280px,420px)_minmax(0,1fr)]'>
+        <div className='min-w-0' id={POINTS_TO_ASSOCIATE_ANCHOR_ID}>
           <div className='mb-2 flex items-center justify-between gap-2'>
-            <h2 className='fr-h6 fr-mb-0'>{shouldShowAssociationWorkflow ? 'Points du fichier à associer' : 'Lignes du fichier'}</h2>
+            <h3 className='fr-h6 fr-mb-0'>{shouldShowAssociationWorkflow ? 'Points du fichier à associer' : oneSeriesPerLine ? 'Séries déclarées' : 'Lignes du fichier'}</h3>
             {shouldShowAssociationWorkflow ? (
               <button
                 type='button'
@@ -1115,9 +1123,11 @@ const PointReconciliationPanel = ({
                 Aucune ligne.
               </div>
             ) : (
-              visibleChunkItems.map(({chunk, index}) => (
+              visibleChunkItems.map(({chunk, index, labels}) => (
                 <ChunkListItem
                   key={chunk.id}
+                  labels={labels}
+                  detailed={detailed}
                   canDetach={
                     canEditAssociations
                     && chunk.id === selectedChunkId
@@ -1142,9 +1152,9 @@ const PointReconciliationPanel = ({
 
         <div className='min-h-0'>
           <div className='mb-2 flex items-center justify-between gap-2'>
-            <h2 className='fr-h6 fr-mb-0'>
+            <h3 className='fr-h6 fr-mb-0'>
               {isAssociationMode ? 'Points de prélèvement du déclarant' : 'Points associés'}
-            </h2>
+            </h3>
             <span className='text-sm text-gray-600'>
               {pointCounterLabel}
             </span>

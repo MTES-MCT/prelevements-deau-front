@@ -73,9 +73,9 @@ export async function getMySourceAction(sourceId) {
   return getCachedMySource(sourceId)
 }
 
-export async function getChunkValuesAction({sourceId, chunkId, cursor}) {
+export async function getChunkValuesAction({sourceId, chunkId, cursor, chart = false}) {
   return withErrorHandling(async () => {
-    const search = new URLSearchParams({limit: '50'})
+    const search = new URLSearchParams(chart ? {view: 'chart'} : {limit: '50'})
     if (cursor) search.set('cursor', cursor)
     const response = await fetchJSON(`api/sources/${encodeURIComponent(sourceId)}/chunks/${encodeURIComponent(chunkId)}/values?${search}`)
     return response.data

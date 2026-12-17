@@ -348,7 +348,7 @@ const MyDeclarationsList = ({initialEntries = [], initialMeta = {}, showDeclaran
           </div>
         ) : (
           <div className='divide-y divide-gray-200 border border-gray-300 bg-white'>
-            <DeclarationSummaryListHeader showDeclarant={showDeclarant} />
+            <DeclarationSummaryListHeader showDeclarant={showDeclarant} hasParameters={entries.some(entry => entry.source?.nativeParameters?.length)} />
             {entries.map(entry => (
               <DeclarationSummaryItem
                 key={entry.id}

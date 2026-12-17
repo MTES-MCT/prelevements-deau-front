@@ -13,7 +13,7 @@ import FileValidationResult from '@/components/declarations/validateur/file-vali
 import ReunionFileReports from '@/components/declarations/validateur/reunion-file-reports.js'
 import ValidateurForm from '@/components/declarations/validateur/form.js'
 import {createValidationError, getErrorMessage} from '@/lib/action-errors.js'
-import {checkReunionFile, fileValidationError, getFileSelectionResult} from '@/lib/declaration-file-report.js'
+import {checkReunionFile, checkReunionSelection, fileValidationError, getFileSelectionResult} from '@/lib/declaration-file-report.js'
 import {REUNION_FILE_TYPES} from '@/lib/native-declaration.js'
 import {createLocalSeriesRegistry} from '@/lib/local-series-registry.js'
 import {getMyDeclarationSubmissionSuccessURL} from '@/lib/urls.js'
@@ -138,13 +138,7 @@ async function validateReunionFile(file, type) {
 }
 
 function getReunionValidationResult(files, reports) {
-  // The Next.js request limit also applies to the combined multipart submission.
-  let selectionError = null
-  if (files.length > 50) {
-    selectionError = 'Une déclaration peut contenir jusqu’à 50 fichiers. Retirez des fichiers avant de soumettre.'
-  } else if (files.reduce((bytes, file) => bytes + file.size, 0) >= 50 * 1024 * 1024) {
-    selectionError = 'L’ensemble des fichiers dépasse la limite d’un envoi. Répartissez les fichiers entre plusieurs déclarations.'
-  }
+  const selectionError = checkReunionSelection(files)
   return {reports, selectionError, validationStatus: getFileSelectionResult(reports)}
 }
 
@@ -222,18 +216,17 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
       resetFileForm()
     } else {
       updateFileInput(remaining)
-      setFiles(remaining)
-      setSubmitResult(null)
-      setValidationResult(getReunionValidationResult(remaining, validationResult.reports.filter((_, position) => position !== index)))
+      const reports = validationResult.reports.filter((_, position) => position !== index)
+      void submit(remaining, reports)
     }
     inputRef.current?.focus()
   }
 
-  const submit = async selectedFilesOrFile => {
+  const submit = async (selectedFilesOrFile, remainingReports) => {
     const run = ++validationRun.current
     const incoming = normalizeSelectedFiles(selectedFilesOrFile)
     const reunion = REUNION_FILE_TYPES.has(declarationTypeCode)
-    const selectedFiles = reunion ? [...files, ...incoming] : incoming
+    const selectedFiles = reunion && !remainingReports ? [...files, ...incoming] : incoming
 
     setFiles(selectedFiles)
     setIsLoading(true)
@@ -249,14 +242,17 @@ const NewDeclarationForm = ({allowedDeclarationTypes = [], isSubmitting, setIsSu
       }
 
       if (reunion) {
-        if (files.length > 0) updateFileInput(selectedFiles)
-        const reports = [...(validationResult?.reports ?? []), ...incoming.map(() => null)]
-        setValidationResult(getReunionValidationResult(selectedFiles, [...reports]))
+        if (files.length > 0 && !remainingReports) updateFileInput(selectedFiles)
+        const reports = remainingReports ?? [...(validationResult?.reports ?? []), ...incoming.map(() => null)]
+        const selection = getReunionValidationResult(selectedFiles, [...reports])
+        setValidationResult(selection)
+        if (selection.selectionError) return
         // Validate sequentially and keep each report bound to the exact File object.
-        for (const [index, file] of incoming.entries()) {
+        for (const [index, file] of selectedFiles.entries()) {
+          if (reports[index]) continue
           const report = await validateReunionFile(file, declarationTypeCode)
           if (validationRun.current !== run) return
-          reports[files.length + index] = report
+          reports[index] = report
           setValidationResult(getReunionValidationResult(selectedFiles, [...reports]))
         }
       } else {
