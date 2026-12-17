@@ -5,7 +5,7 @@ FROM scratch AS node-arm64
 ADD --checksum=sha256:95cdad33dd2b3747250d46ff0e043c08be465099690a7d5ce82d077662931049 https://unofficial-builds.nodejs.org/download/release/v24.24.0/node-v24.24.0-linux-arm64-musl.tar.gz /node.tar.gz
 FROM node-${TARGETARCH} AS node-release
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS base
-RUN apk upgrade --no-cache && apk add --no-cache libstdc++ 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'zlib>=1.4-r0'
+RUN apk upgrade --no-cache && apk add --no-cache 'busybox>=1.37.0-r34' libstdc++ 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'zlib>=1.4-r0'
 RUN --mount=type=bind,from=node-release,source=/node.tar.gz,target=/node.tar.gz \
     tar -xzf /node.tar.gz -C /usr/local --strip-components=1 && node --version
 WORKDIR /app
